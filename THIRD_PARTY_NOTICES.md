@@ -18,3 +18,8 @@ Upstream source and license references:
 - https://github.com/esphome/esp-web-tools/tree/10.5.2
 
 The visual concept is a small character aquarium. This repository is an independent implementation; it does not contain Pete Cybriwsky's original firmware, another creator's UI assets, or screenshots of their work.
+
+## Cubee additions
+
+- The ESP-IDF networking port reuses DeskBuddy code under Apache-2.0. See [firmware provenance](esp-idf/README.md#cubee-接入基础) and the [license text](esp-idf/licenses/DeskBuddy-Apache-2.0.txt).
+- The aquarium shop research images are CC0-1.0. Author, source and selected files are recorded in [the asset catalog](asset-research/catalog.json), with available original notices under [asset-research/licenses](asset-research/licenses).

@@ -1,0 +1,10 @@
+# 沿用已烧录的 Pocket Reef ESP32 4 MB 分区地址，保留 NVS 和应用槽。
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x140000,
+app1,     app,  ota_1,   0x150000,0x140000,
+# 从鱼缸固件未挂载的 SPIFFS 尾部留出两个扇区，原应用和可写 NVS 地址不变。
+spiffs,   data, spiffs,  0x290000,0x15E000,
+factory_nvs, data, nvs, 0x3EE000,0x2000, readonly
+coredump, data, coredump,0x3F0000,0x10000,

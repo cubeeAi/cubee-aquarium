@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket Reef Wi-Fi 配网</title>
+<style>
+body{font:16px/1.5 system-ui;margin:24px auto;padding:0 16px;max-width:34rem}
+label,input,select{display:block;width:100%;box-sizing:border-box}
+label{margin-top:12px}input,select,button{font:inherit;padding:7px}
+button{margin-top:14px}#status{min-height:2em}
+</style>
+<h1>鱼缸 Wi-Fi 配网</h1>
+<p>选择或输入家里的 2.4 GHz Wi-Fi。试连期间保持连接 PocketReef 热点。</p>
+<button type="button" id="scan">扫描附近网络</button>
+<label for="networks">附近网络</label>
+<select id="networks"><option value="">手动输入</option></select>
+<form id="setup">
+<label for="ssid">Wi-Fi 名称</label>
+<input id="ssid" name="ssid" required maxlength="32" autocomplete="off">
+<label for="pass">Wi-Fi 密码</label>
+<input id="pass" name="pass" type="password" maxlength="64" autocomplete="off" placeholder="开放网络留空">
+<button id="save" type="submit">试连并保存</button>
+</form>
+<p id="status" role="status"></p>
+<a href="/">返回鱼缸</a>
+<script>
+const scan=document.querySelector('#scan'), networks=document.querySelector('#networks');
+const form=document.querySelector('#setup'), save=document.querySelector('#save');
+const ssid=document.querySelector('#ssid'), pass=document.querySelector('#pass');
+const note=document.querySelector('#status');
+let retrying=false, locked=false, scanningNow=false;
+async function query(path, options) {
+  const response=await fetch(path,{cache:'no-store',...options});
+  if(!response.ok) throw Error(String(response.status));
+  return response.json();
+}
+function controls(state) {
+  locked=!state.provisioning;
+  scan.disabled=locked||state.trial==='connecting'||scanningNow;
+  save.disabled=locked||state.trial==='connecting'||scanningNow;
+  if(state.trial==='connecting'){retrying=true;note.textContent='正在试连并等待路由器分配 IP…';return}
+  if(state.trial==='saved')note.textContent='Wi-Fi 已连接并保存。';
+  else if(state.trial==='failed')note.textContent='试连失败，请检查名称、密码和信号。';
+  else if(state.trial==='save_failed')note.textContent='已连上 Wi-Fi，但保存失败，请重试。';
+  else if(!state.provisioning)note.textContent='配网窗口已关闭。长按鱼缸 BOOT 两秒可重新打开。';
+  else if(!retrying)note.textContent='';
+  retrying=false;
+}
+async function status() {
+  try { const state=await query('/wifi/status'); controls(state); return state }
+  catch { if(retrying)note.textContent='正在等待鱼缸热点恢复连接…'; return null }
+}
+scan.addEventListener('click',async()=>{
+  scanningNow=true;scan.disabled=true;save.disabled=true;note.textContent='正在扫描…';
+  try {
+    let state=await query('/scan?start=1',{headers:{'X-Reef-Provision':'1'}});
+    for(let i=0;state.scanning&&i<15;i++){
+      await new Promise(resolve=>setTimeout(resolve,750));
+      state=await query('/scan');
+    }
+    if(state.failed||state.scanning)throw Error('scan');
+    networks.replaceChildren(new Option('手动输入',''),...state.networks.map(n=>new Option(
+      n.ssid+' ('+n.rssi+' dBm'+(n.secured?'，需密码':'')+')',n.ssid)));
+    note.textContent=state.networks.length?'扫描完成。':'未找到网络，可以手动输入名称。';
+  } catch { note.textContent='扫描暂不可用，可以手动输入名称。' }
+  scanningNow=false;
+  const state=await query('/wifi/status').catch(()=>null);
+  if(state){scan.disabled=!state.provisioning;save.disabled=!state.provisioning}
+});
+networks.addEventListener('change',()=>{if(networks.value)ssid.value=networks.value});
+form.addEventListener('submit',async(event)=>{
+  event.preventDefault();scan.disabled=true;save.disabled=true;
+  try {
+    retrying=true;
+    controls(await query('/save',{method:'POST',headers:{'X-Reef-Provision':'1'},
+      body:new URLSearchParams({ssid:ssid.value,pass:pass.value})}));
+    pass.value='';
+  } catch {retrying=false;note.textContent='无法提交，请检查配网窗口和 Wi-Fi 参数后重试。';save.disabled=false;scan.disabled=false}
+});
+status();
+setInterval(()=>{if((retrying||locked)&&!scanningNow)status()},1000);
+</script>
+</html>

@@ -1,6 +1,6 @@
 # 烧录说明
 
-仅适用于 ESP32-S3 N16R8 + ST7789 SPI 240×240，GPIO 接线见 README。
+上游发布包适配 ESP32-S3 N16R8 + ST7789 SPI 240×240，GPIO 接线见 README。
 
 ## 方式 A：浏览器
 
@@ -30,6 +30,16 @@ python3 -m esptool --chip esp32s3 --port PORT write-flash 0x0 pocket-reef-v30-fa
 ```
 
 **合并镜像会覆盖中间的数据区域，包括 NVS，适合新板/全新初始化。保留现有生物归属请使用方式 A 或 B。** `aquarium.bin` 只是应用分段，不能当作工厂镜像写入 0x0。
+
+## 经典 ESP32 4 MB
+
+激活 ESP-IDF 5.5.3 后，在仓库根目录运行命令，生成原生固件。
+
+~~~sh
+python3 scripts/build.py --target esp32-4mb
+~~~
+
+接线、分段烧录和串口监视见 [原生 ESP-IDF 固件](esp-idf/README.md)。
 
 ## 首次启动
 

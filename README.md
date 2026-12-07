@@ -1,4 +1,17 @@
-# Pocket Reef · 口袋鱼缸
+# Cubee 赛博鱼缸
+
+基于 [Pocket Reef](https://github.com/gmchenn-sys/pocket-reef) 的透明桌面鱼缸。Cubee 样机使用经典 ESP32 4 MB、ST7789 240 × 240 SPI 屏和 25.4 mm 棱镜。ESP-IDF 固件包含手机网页互动、热点配网和 Cubee MQTT 接入基础。
+
+| 内容 | 入口 |
+| --- | --- |
+| Cubee 样机接线、构建与烧录 | [ESP-IDF 固件](esp-idf/README.md) |
+| SPI 屏纯色循环测试 | [点屏测试工程](hardware/esp32-lcd-color-test) |
+| 30 mm 屏幕托盘、25.4 mm 棱镜压框与生成脚本 | [3D 打印试装件](hardware/print-fit-30mm) |
+| 造景、鱼苗、动画和许可 | [素材清单](asset-research/catalog.json) · 下载仓库后在浏览器打开 [素材图册](asset-research/preview.html) |
+
+鱼缸商店、素材下发、物模型和产品遥测仍待接入。外壳试装件包含屏幕托盘和棱镜压框，主控板放在托盘外。
+
+## 上游 Pocket Reef V30
 
 把一小缸字符生物放在桌面，也能让它们游进手机。ESP32-S3 + ST7789 彩屏，手机浏览器即可互动，不需要 App 或云服务。
 
@@ -20,7 +33,7 @@
 
 > **靠近判断使用 Wi-Fi RSSI，只是信号强弱估计，不是厘米级触碰传感器。** 满格信号不保证精准测距。手、手机方向、外壳和遮挡都会影响触发；页面里可以记录一个常用摆放位置。
 
-## 硬件与接线
+## 上游硬件与接线
 
 预编译固件仅针对 **ESP32-S3 N16R8（16MB Flash / 8MB OPI PSRAM）** 和 **ST7789 SPI 240×240**。不是通用 ESP32 固件，也不适用于 SSD1306 OLED。屏幕不需要触摸功能，互动发生在手机上。
 
@@ -37,7 +50,7 @@
 
 断电后接线。BL 与 VCC 可以共用 3V3，GND 必须接 GND；这里的 SDA/SCL 是 **SPI 数据/时钟**，不是 I²C。供电和信号以模块的实际标识为准。
 
-## 直接烧录
+## 上游固件烧录
 
 1. 按表接好屏幕，用能传数据的 USB 线连接开发板 **UART** 接口与电脑。
 2. 电脑 Chrome / Edge 打开 **[烧录页面](https://gmchenn-sys.github.io/pocket-reef/)**，选择串口并安装。首次使用新板可擦除数据；更新现有鱼缸时不要勾选清空数据，以保留生物归属。
@@ -46,7 +59,7 @@
 
 浏览器烧录需要电脑的 Web Serial 支持；iPhone Safari 用于鱼缸互动，不用于 USB 烧录。不想使用网页烧录，可下载 Release 中的固件包并按 [FLASHING.md](FLASHING.md) 操作。
 
-## 从源码编译
+## 上游 Arduino 从源码编译
 
 安装 Arduino CLI，使用下列已验证版本：
 
@@ -85,4 +98,4 @@ python3 AquariumHome/preview_server.py
 
 ## 开源许可
 
-本项目原创部分采用 [MIT](LICENSE)。Adafruit 字体、Arduino-ESP32、ESP-IDF 等依赖保留各自许可证，见 [第三方说明](THIRD_PARTY_NOTICES.md)。这是独立实现，不是其他创作者的原版源码。
+上游 Pocket Reef 采用 [MIT](LICENSE)。Adafruit 字体、Arduino-ESP32、ESP-IDF 等依赖保留各自许可证，见 [第三方说明](THIRD_PARTY_NOTICES.md)。这是独立实现，不是其他创作者的原版源码。

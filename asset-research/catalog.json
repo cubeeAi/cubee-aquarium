@@ -1,0 +1,767 @@
+{
+  "title": "Cubee 赛博鱼缸素材选集",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sources": {
+    "fish-db32": {
+      "name": "Fish (DB32)",
+      "author": "ARoachIFoundOnMyPillow",
+      "page": "https://opengameart.org/content/fish-db32",
+      "download": "https://opengameart.org/sites/default/files/pixel_fishes.zip",
+      "license": "CC0-1.0"
+    },
+    "diving": {
+      "name": "Underwater Diving Pack",
+      "author": "Luis Zuno (ansimuz)",
+      "page": "https://opengameart.org/content/underwater-diving-pack",
+      "download": "https://opengameart.org/sites/default/files/underwater-diving-files.zip",
+      "license": "CC0-1.0",
+      "licenseFile": "licenses/ansimuz.txt",
+      "selection": "仅收录作者标记为 CC0 的图像。原包许可说明另列音乐授权。"
+    },
+    "aquatic-props": {
+      "name": "Nature Props Aquatic Underwater",
+      "author": "Reactorcore",
+      "page": "https://opengameart.org/content/nature-props-aquatic-underwater",
+      "download": "https://opengameart.org/sites/default/files/rc_art_-_nature_aquatic.zip",
+      "license": "CC0-1.0",
+      "licenseFile": "licenses/reactorcore.txt"
+    },
+    "kenney": {
+      "name": "Fish Pack 2.0",
+      "author": "Kenney",
+      "page": "https://kenney.nl/assets/fish-pack",
+      "download": "https://opengameart.org/sites/default/files/kenney_fish-pack_2.0.zip",
+      "license": "CC0-1.0",
+      "licenseFile": "licenses/kenney.txt"
+    },
+    "sea-creatures": {
+      "name": "8x8 Sea Creatures",
+      "author": "ZaninDevelopers",
+      "page": "https://opengameart.org/content/8x8-sea-creatures",
+      "download": "https://opengameart.org/sites/default/files/8x8fishzanindevs.zip",
+      "license": "CC0-1.0",
+      "selection": "作者按 8×8 像素风格绘制，收录原始提交的 112×112 PNG。"
+    },
+    "tube-sponge": {
+      "name": "Pink Tube Sea Sponges on a Rock",
+      "author": "OpenClipart",
+      "page": "https://freesvg.org/pink-tube-sea-sponges-on-a-rock",
+      "download": "https://freesvg.org/img/eponge-a-crevette.png",
+      "license": "CC0-1.0"
+    },
+    "pixel-corals": {
+      "name": "2D Pixelart corals!",
+      "author": "pezleha",
+      "page": "https://opengameart.org/content/2d-pixelart-corals",
+      "download": "https://opengameart.org/sites/default/files/corals.png",
+      "license": "CC0-1.0"
+    }
+  },
+  "assets": [
+    {
+      "label": "小丑鱼",
+      "group": "鱼苗候选",
+      "path": "fish/clownfish.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Amphiprion_ocellaris.png",
+      "width": 16,
+      "height": 16,
+      "bytes": 309,
+      "species": "Amphiprion ocellaris"
+    },
+    {
+      "label": "黄金吊",
+      "group": "鱼苗候选",
+      "path": "fish/yellow-tang.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Zebrasoma_flavescens.png",
+      "width": 16,
+      "height": 16,
+      "bytes": 249,
+      "species": "Zebrasoma flavescens"
+    },
+    {
+      "label": "大西洋蓝刺尾鱼",
+      "group": "鱼苗候选",
+      "path": "fish/atlantic-blue-tang.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Acanthurus_coerulus.png",
+      "width": 16,
+      "height": 16,
+      "bytes": 294,
+      "species": "Acanthurus coerulus"
+    },
+    {
+      "label": "绿雀鲷",
+      "group": "鱼苗候选",
+      "path": "fish/green-chromis.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Chromis_viridis.png",
+      "width": 16,
+      "height": 16,
+      "bytes": 261,
+      "species": "Chromis viridis"
+    },
+    {
+      "label": "箱鲀",
+      "group": "鱼苗候选",
+      "path": "fish/yellow-boxfish.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Ostracion_cubicum.png",
+      "width": 16,
+      "height": 16,
+      "bytes": 279,
+      "species": "Ostracion cubicum"
+    },
+    {
+      "label": "月眉蝶",
+      "group": "鱼苗候选",
+      "path": "fish/raccoon-butterflyfish.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Chaetodon_lunula.png",
+      "width": 16,
+      "height": 16,
+      "bytes": 312,
+      "species": "Chaetodon lunula"
+    },
+    {
+      "label": "皇帝神仙鱼",
+      "group": "鱼苗候选",
+      "path": "fish/emperor-angelfish.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Pomacanthus_imperator.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 711,
+      "species": "Pomacanthus imperator"
+    },
+    {
+      "label": "狮子鱼",
+      "group": "鱼苗候选",
+      "path": "fish/lionfish.png",
+      "source": "fish-db32",
+      "originalFile": "pixel fishes/Pterois_volitans.png",
+      "width": 32,
+      "height": 32,
+      "bytes": 624,
+      "species": "Pterois volitans"
+    },
+    {
+      "label": "深海远景",
+      "group": "造景图层",
+      "path": "scenes/diving-background.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/environment/background.png",
+      "width": 288,
+      "height": 256,
+      "bytes": 6394
+    },
+    {
+      "label": "深海礁壁",
+      "group": "造景图层",
+      "path": "scenes/diving-midground.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/environment/midground.png",
+      "width": 960,
+      "height": 512,
+      "bytes": 70636
+    },
+    {
+      "label": "洞穴地形图集",
+      "group": "造景图层",
+      "path": "scenes/diving-tiles.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/environment/tiles.png",
+      "width": 480,
+      "height": 656,
+      "bytes": 47171
+    },
+    {
+      "label": "岩礁摆件图集",
+      "group": "造景图层",
+      "path": "scenes/diving-props.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/environment/props.png",
+      "width": 1024,
+      "height": 496,
+      "bytes": 53482
+    },
+    {
+      "label": "小鱼 GIF",
+      "group": "游动与气泡",
+      "path": "animation/fish.gif",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/GIF/enemies/fish.gif",
+      "width": 32,
+      "height": 32,
+      "bytes": 1857
+    },
+    {
+      "label": "小鱼帧图",
+      "group": "游动与气泡",
+      "path": "animation/fish-sheet.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/enemies/fish.png",
+      "width": 128,
+      "height": 32,
+      "bytes": 2015
+    },
+    {
+      "label": "细尾鱼 GIF",
+      "group": "游动与气泡",
+      "path": "animation/fish-dart.gif",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/GIF/enemies/fish-dart.gif",
+      "width": 39,
+      "height": 20,
+      "bytes": 1703
+    },
+    {
+      "label": "细尾鱼帧图",
+      "group": "游动与气泡",
+      "path": "animation/fish-dart-sheet.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/enemies/fish-dart.png",
+      "width": 156,
+      "height": 20,
+      "bytes": 1680
+    },
+    {
+      "label": "大型鱼 GIF",
+      "group": "游动与气泡",
+      "path": "animation/fish-big.gif",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/GIF/enemies/fish-big.gif",
+      "width": 54,
+      "height": 49,
+      "bytes": 2530
+    },
+    {
+      "label": "大型鱼帧图",
+      "group": "游动与气泡",
+      "path": "animation/fish-big-sheet.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/enemies/fish-big.png",
+      "width": 216,
+      "height": 49,
+      "bytes": 2769
+    },
+    {
+      "label": "气泡 GIF",
+      "group": "游动与气泡",
+      "path": "animation/bubbles.gif",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/GIF/FX/bubbles.gif",
+      "width": 23,
+      "height": 40,
+      "bytes": 1575
+    },
+    {
+      "label": "气泡帧图",
+      "group": "游动与气泡",
+      "path": "animation/bubbles-sheet.png",
+      "source": "diving",
+      "originalFile": "underwater-diving-files/PNG/FX/bubbles.png",
+      "width": 92,
+      "height": 40,
+      "bytes": 1509
+    },
+    {
+      "label": "贝壳",
+      "group": "造景摆件",
+      "path": "props/clam-big.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/clam big.png",
+      "width": 28,
+      "height": 26,
+      "bytes": 844
+    },
+    {
+      "label": "海草",
+      "group": "造景摆件",
+      "path": "props/seaweed-2.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/seaweed 2.png",
+      "width": 7,
+      "height": 31,
+      "bytes": 333
+    },
+    {
+      "label": "卷叶海草",
+      "group": "造景摆件",
+      "path": "props/seaweed-4.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/seaweed 4.png",
+      "width": 16,
+      "height": 31,
+      "bytes": 449
+    },
+    {
+      "label": "海底植物",
+      "group": "造景摆件",
+      "path": "props/sea-flora-plant-2.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/sea flora plant 2.png",
+      "width": 12,
+      "height": 34,
+      "bytes": 439
+    },
+    {
+      "label": "散叶海底植物",
+      "group": "造景摆件",
+      "path": "props/sea-flora-plant-4.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/sea flora plant 4.png",
+      "width": 20,
+      "height": 35,
+      "bytes": 486
+    },
+    {
+      "label": "岩柱",
+      "group": "造景摆件",
+      "path": "props/stalagmite-2.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/stalagmite 2.png",
+      "width": 21,
+      "height": 34,
+      "bytes": 878
+    },
+    {
+      "label": "海胆",
+      "group": "造景摆件",
+      "path": "props/sea-porcupine.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/sea porcupine.png",
+      "width": 33,
+      "height": 26,
+      "bytes": 532
+    },
+    {
+      "label": "砂坑",
+      "group": "造景摆件",
+      "path": "props/sand-pit-4.png",
+      "source": "aquatic-props",
+      "originalFile": "RC Art - Nature Aquatic/Sprites/sand pit 4.png",
+      "width": 43,
+      "height": 22,
+      "bytes": 1549
+    },
+    {
+      "label": "圆礁石",
+      "group": "造景摆件",
+      "path": "props/kenney-rock-a.png",
+      "source": "kenney",
+      "originalFile": "PNG/Default/rock_a.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 880
+    },
+    {
+      "label": "尖礁石",
+      "group": "造景摆件",
+      "path": "props/kenney-rock-b.png",
+      "source": "kenney",
+      "originalFile": "PNG/Default/rock_b.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 862
+    },
+    {
+      "label": "绿海藻",
+      "group": "造景摆件",
+      "path": "props/kenney-seaweed-green-a.png",
+      "source": "kenney",
+      "originalFile": "PNG/Default/seaweed_green_a.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 1039
+    },
+    {
+      "label": "扇叶海藻",
+      "group": "造景摆件",
+      "path": "props/kenney-seaweed-green-c.png",
+      "source": "kenney",
+      "originalFile": "PNG/Default/seaweed_green_c.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 715
+    },
+    {
+      "label": "粉红海藻",
+      "group": "造景摆件",
+      "path": "props/kenney-seaweed-pink-a.png",
+      "source": "kenney",
+      "originalFile": "PNG/Default/seaweed_pink_a.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 1039
+    },
+    {
+      "label": "橙色海藻",
+      "group": "造景摆件",
+      "path": "props/kenney-seaweed-orange-a.png",
+      "source": "kenney",
+      "originalFile": "PNG/Default/seaweed_orange_a.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 521
+    },
+    {
+      "label": "沙底拼砖",
+      "group": "造景摆件",
+      "path": "props/kenney-terrain-sand-a.png",
+      "source": "kenney",
+      "originalFile": "PNG/Default/terrain_sand_a.png",
+      "width": 64,
+      "height": 64,
+      "bytes": 505
+    },
+    {
+      "label": "迷你蓝鱼",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish00.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish00.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 850
+    },
+    {
+      "label": "迷你浅绿鱼",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish01.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish01.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 934
+    },
+    {
+      "label": "迷你红绿鱼",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish02.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish02.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 844
+    },
+    {
+      "label": "迷你小丑鱼",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish03.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish03.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 859
+    },
+    {
+      "label": "迷你紫鱼",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish04.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish04.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 870
+    },
+    {
+      "label": "迷你灰鱼",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish05.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish05.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 809
+    },
+    {
+      "label": "迷你海马",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/mini-seahorse.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish06.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 856
+    },
+    {
+      "label": "迷你青鱼",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish07.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish07.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 841
+    },
+    {
+      "label": "迷你紫色头足类",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/8x8fish08.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish08.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 854
+    },
+    {
+      "label": "橙色海星",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/starfish.png",
+      "source": "sea-creatures",
+      "originalFile": "8x8fish09.png",
+      "width": 112,
+      "height": 112,
+      "bytes": 810
+    },
+    {
+      "label": "粉色管状海绵",
+      "group": "海星、海马与其他海洋生物",
+      "path": "creatures/tube-sponge.png",
+      "source": "tube-sponge",
+      "originalFile": null,
+      "width": 600,
+      "height": 600,
+      "bytes": 46453
+    },
+    {
+      "label": "像素珊瑚图集",
+      "group": "造景摆件",
+      "path": "props/pixel-corals.png",
+      "source": "pixel-corals",
+      "originalFile": "corals.png",
+      "width": 16,
+      "height": 32,
+      "bytes": 457
+    }
+  ],
+  "licensingReferences": [
+    {
+      "name": "海绵宝宝与派大星",
+      "partner": "Nickelodeon / Paramount Consumer Products",
+      "examples": [
+        "https://www.minecraft.net/en-us/article/the-spongebob-secret-out",
+        "https://www.paramountpressexpress.com/nickelodeon/releases/?view=106541-paramount-unites-brands-for-launch-of-first-global-comprehensive-e-commerce-platform-paramount-shop"
+      ],
+      "status": "授权联名候选"
+    }
+  ],
+  "projectReferences": [
+    {
+      "name": "OpenGhost",
+      "url": "https://github.com/xanderchinxyz/OpenGhost",
+      "hardware": "Raspberry Pi 5",
+      "note": "分光立方体、方屏和相机，适合看悬浮效果和手势演示。"
+    },
+    {
+      "name": "ASCIIQuarium",
+      "url": "https://robobunny.com/projects/asciiquarium/html/?page=1",
+      "hardware": "终端",
+      "note": "2005 年已发布 1.0，可参考字符鱼、海草与气泡。"
+    },
+    {
+      "name": "HoloCubic",
+      "url": "https://github.com/peng-zhihui/HoloCubic",
+      "hardware": "ESP32",
+      "note": "透明桌面显示结构，并演示从 SD 卡读取图片。"
+    },
+    {
+      "name": "Aquarium Espresso",
+      "url": "https://github.com/mochimochi-man/Aquarium_Espresso",
+      "hardware": "ESP32-S3 / ST7789",
+      "note": "microSD 的 fish.png 用于换鱼，bg.jpg 用于换背景。"
+    },
+    {
+      "name": "CYD Aquarium",
+      "url": "https://github.com/Lagerpun/esp32-cyd-aquarium",
+      "hardware": "ESP32-WROOM-32",
+      "note": "小屏像素风、自动游动和触摸投喂。"
+    },
+    {
+      "name": "ASCII Aquarium for CYD",
+      "url": "https://github.com/hectormarcia/ascii-aquarium",
+      "hardware": "ESP32 / CYD",
+      "note": "多种造景可切换，海马与章鱼偶尔来访。"
+    },
+    {
+      "name": "Pocket Tank",
+      "url": "https://github.com/mediacutlet/pocket-tank",
+      "hardware": "ESP32-S3",
+      "note": "鱼苗命名、喂养成长、繁殖遗传及造景商店。"
+    }
+  ],
+  "scenePreviews": [
+    {
+      "name": "黑底水草",
+      "detail": "测试黑底、细叶和小鱼轮廓在棱镜里的辨识度。",
+      "layers": [
+        {
+          "path": "props/kenney-terrain-sand-a.png",
+          "x": 0,
+          "y": 219,
+          "width": 240,
+          "height": 21,
+          "repeatX": true
+        },
+        {
+          "path": "props/seaweed-4.png",
+          "x": 12,
+          "y": 150,
+          "width": 51,
+          "height": 73
+        },
+        {
+          "path": "props/seaweed-2.png",
+          "x": 184,
+          "y": 150,
+          "width": 41,
+          "height": 73
+        },
+        {
+          "path": "props/sea-flora-plant-2.png",
+          "x": 36,
+          "y": 158,
+          "width": 75,
+          "height": 65
+        },
+        {
+          "path": "fish/green-chromis.png",
+          "x": 93,
+          "y": 99,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "path": "fish/green-chromis.png",
+          "x": 126,
+          "y": 88,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "path": "fish/yellow-tang.png",
+          "x": 134,
+          "y": 127,
+          "width": 40,
+          "height": 40
+        },
+        {
+          "path": "animation/bubbles.gif",
+          "x": 183,
+          "y": 96,
+          "width": 28,
+          "height": 50
+        }
+      ]
+    },
+    {
+      "name": "彩色珊瑚礁",
+      "detail": "用亮色海底植物衬出小丑鱼、海星与管状海绵。",
+      "layers": [
+        {
+          "path": "props/kenney-terrain-sand-a.png",
+          "x": 0,
+          "y": 220,
+          "width": 240,
+          "height": 20,
+          "repeatX": true
+        },
+        {
+          "path": "props/kenney-rock-a.png",
+          "x": 134,
+          "y": 178,
+          "width": 92,
+          "height": 46
+        },
+        {
+          "path": "creatures/tube-sponge.png",
+          "x": 151,
+          "y": 131,
+          "width": 66,
+          "height": 88
+        },
+        {
+          "path": "props/kenney-seaweed-orange-a.png",
+          "x": 6,
+          "y": 164,
+          "width": 63,
+          "height": 58
+        },
+        {
+          "path": "props/kenney-seaweed-pink-a.png",
+          "x": 55,
+          "y": 137,
+          "width": 82,
+          "height": 86
+        },
+        {
+          "path": "fish/clownfish.png",
+          "x": 72,
+          "y": 77,
+          "width": 48,
+          "height": 48
+        },
+        {
+          "path": "fish/yellow-boxfish.png",
+          "x": 157,
+          "y": 82,
+          "width": 33,
+          "height": 33
+        },
+        {
+          "path": "creatures/starfish.png",
+          "x": 114,
+          "y": 194,
+          "width": 29,
+          "height": 29
+        }
+      ]
+    },
+    {
+      "name": "深海礁洞",
+      "detail": "用深海远景与礁壁形成前后层次，看看暗底上哪种鱼更显眼。",
+      "layers": [
+        {
+          "path": "scenes/diving-background.png",
+          "x": 0,
+          "y": 0,
+          "width": 240,
+          "height": 240,
+          "fit": "cover"
+        },
+        {
+          "path": "scenes/diving-midground.png",
+          "x": 0,
+          "y": 70,
+          "width": 240,
+          "height": 170,
+          "fit": "cover",
+          "fadeTop": true
+        },
+        {
+          "path": "animation/fish.gif",
+          "x": 154,
+          "y": 113,
+          "width": 53,
+          "height": 42
+        },
+        {
+          "path": "fish/lionfish.png",
+          "x": 62,
+          "y": 134,
+          "width": 58,
+          "height": 46
+        },
+        {
+          "path": "creatures/mini-seahorse.png",
+          "x": 202,
+          "y": 184,
+          "width": 25,
+          "height": 25
+        }
+      ]
+    }
+  ]
+}

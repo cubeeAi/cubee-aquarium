@@ -3,7 +3,18 @@
 #include <Adafruit_ST7789.h>
 #include <math.h>
 
-// Confirmed wiring: SCL12 SDA11 RST8 DC9 CS10; VCC/BL=3V3, GND=GND.
+// 两种板型都以 3.3 V 供屏和背光，SPI 信号按各自的 GPIO 接线。
+#if CONFIG_IDF_TARGET_ESP32
+// 经典 ESP32 4 MB 的 GPIO 已用纯色程序在实板确认，SPI 采用同样的 8 MHz。
+constexpr int REEF_LCD_SCK = 18, REEF_LCD_MOSI = 23;
+constexpr int REEF_LCD_RST = 26, REEF_LCD_DC = 25, REEF_LCD_CS = 27;
+constexpr uint32_t REEF_LCD_SPI_HZ = 8000000;
+#else
+// 保留 Pocket Reef 上游 ESP32-S3 N16R8 的接线和显示时钟。
+constexpr int REEF_LCD_SCK = 12, REEF_LCD_MOSI = 11;
+constexpr int REEF_LCD_RST = 8, REEF_LCD_DC = 9, REEF_LCD_CS = 10;
+constexpr uint32_t REEF_LCD_SPI_HZ = 10000000;
+#endif
 struct Bounds;
 struct Wander;
 constexpr int W = 240, H = 240;
@@ -12,8 +23,13 @@ constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 }
 constexpr uint16_t EYE_INK = rgb(226, 217, 139);
 constexpr uint16_t FIN_INK = rgb(195, 222, 214);
-Adafruit_ST7789 screen(&SPI, 10, 9, 8);
+Adafruit_ST7789 screen(&SPI, REEF_LCD_CS, REEF_LCD_DC, REEF_LCD_RST);
+#if CONFIG_IDF_TARGET_ESP32
+#include "ReefIndexedCanvas.h"
+ReefIndexedCanvas<W, H> canvas;
+#else
 GFXcanvas16 canvas(W, H);
+#endif
 
 struct Fish {
   float x, y, speed, phase;
@@ -153,11 +169,12 @@ void setup() {
   Serial.begin(115200);
   delay(400);
   Serial.println("REEF_LINK_STABLE_V30 boot: large fish below, small fish above, simple octopus, white crab; fish, octopus and crab bubbles; avoidance and wrap");
-  SPI.begin(12, -1, 11, 10);
+  SPI.begin(REEF_LCD_SCK, -1, REEF_LCD_MOSI, REEF_LCD_CS);
   screen.init(W, H, SPI_MODE0);
-  screen.setSPISpeed(10000000);
+  screen.setSPISpeed(REEF_LCD_SPI_HZ);
   screen.setRotation(0);
   screen.fillScreen(ST77XX_BLACK);
+#if !CONFIG_IDF_TARGET_ESP32
   if (!canvas.getBuffer()) {
     Serial.println("REEF_LINK_STABLE_V30 framebuffer allocation failed");
     screen.setTextColor(ST77XX_WHITE);
@@ -165,6 +182,7 @@ void setup() {
     screen.print("Framebuffer error");
     while (true) delay(1000);
   }
+#endif
   canvas.setTextWrap(false);
   for (auto &b : bubbles) {
     b = {(float)random(10, 231), (float)random(12, 221),
@@ -333,7 +351,11 @@ void loop() {
       }
     }
   }
+#if CONFIG_IDF_TARGET_ESP32
+  canvas.pushTo(screen);
+#else
   screen.drawRGBBitmap(0, 0, canvas.getBuffer(), W, H);
+#endif
   frames++;
   if (now - lastLog > 5000) {
     lastLog = now;
