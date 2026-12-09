@@ -7,4 +7,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/test.py
+        with:
+          persist-credentials: false
+      - name: Test and build ESP-IDF firmware
+        run: |
+          docker run --rm --volume "$GITHUB_WORKSPACE:/project" --workdir /project \
+            espressif/idf:v5.5.3 bash -e -c 'python3 tests/farm_runtime_test.py && python3 scripts/build.py'

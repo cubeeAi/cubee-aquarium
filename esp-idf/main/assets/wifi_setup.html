@@ -2,14 +2,14 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pocket Reef Wi-Fi 配网</title>
+<title>Cubee 赛博鱼缸 Wi-Fi 配网</title>
 <style>
 body{font:16px/1.5 system-ui;margin:24px auto;padding:0 16px;max-width:34rem}
 label,input,select{display:block;width:100%;box-sizing:border-box}
 label{margin-top:12px}input,select,button{font:inherit;padding:7px}
 button{margin-top:14px}#status{min-height:2em}
 </style>
-<h1>鱼缸 Wi-Fi 配网</h1>
+<h1>Cubee 赛博鱼缸 Wi-Fi 配网</h1>
 <p>选择或输入家里的 2.4 GHz Wi-Fi。试连期间保持连接 PocketReef 热点。</p>
 <button type="button" id="scan">扫描附近网络</button>
 <label for="networks">附近网络</label>
@@ -22,7 +22,6 @@ button{margin-top:14px}#status{min-height:2em}
 <button id="save" type="submit">试连并保存</button>
 </form>
 <p id="status" role="status"></p>
-<a href="/">返回鱼缸</a>
 <script>
 const scan=document.querySelector('#scan'), networks=document.querySelector('#networks');
 const form=document.querySelector('#setup'), save=document.querySelector('#save');

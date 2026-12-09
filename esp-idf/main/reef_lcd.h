@@ -7,7 +7,6 @@
 constexpr int W = 240;
 constexpr int H = 240;
 constexpr uint16_t BLACK = 0x0000;
-constexpr uint16_t WHITE = 0xffff;
 
 /** 经典 ESP32 使用静态索引画布，保留上游 240×240 像素及 RGB565 色值。 */
 class ReefLcd {
@@ -18,23 +17,20 @@ class ReefLcd {
   // 按整帧清空像素并重建调色板，完整画面完成后再提交给面板。
   void fillScreen(uint16_t color);
   void push();
-  void drawPixel(int x, int y, uint16_t color);
-  void drawLine(int x0, int y0, int x1, int y1, uint16_t color);
+
+  // 索引背景按 2 倍展开，只在帧开始时载入调色板，0 号精灵像素透明。
+  void beginIndexed2x(const uint8_t *rgb565, const uint8_t *frame, int colors);
+  void drawIndexed2x(const uint8_t *sprite, int x, int y, int width, int height, bool flip);
+  // 任意整数宽高缩放。调用方先把鱼精灵重映射到当前帧色表。
+  void drawScaled(const uint8_t *sprite, int sw, int sh, int x, int y,
+                  int width, int height, bool flip);
   void drawCircle(int x, int y, int radius, uint16_t color);
 
-  // 文本按照上游 5×7 字形逐点绘制，超出画面的像素直接裁切。
-  void setTextSize(int scale) { scale_ = scale; }
-  void setTextColor(uint16_t color) { ink_ = color; }
-  void setCursor(int x, int y) { x_ = x; y_ = y; }
-  void write(char c);
-  void print(const char *text);
-
  private:
+  void drawPixel(int x, int y, uint16_t color);
   uint8_t colorIndex(uint16_t color);
   esp_lcd_panel_handle_t panel_ = nullptr;
   uint8_t pixels_[W * H] = {};
   uint16_t palette_[256] = {};
   int colors_ = 1;
-  int x_ = 0, y_ = 0, scale_ = 1;
-  uint16_t ink_ = WHITE;
 };

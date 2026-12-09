@@ -40,7 +40,7 @@ std::string topic_base(const std::string &device_id)
 
 bool supported_command(const std::string &type)
 {
-    return type == "reboot" || type == "enterConfigMode";
+    return type == "reboot" || type == "enterConfigMode" || type == "applySceneComposition";
 }
 
 // 无参数服务只接受缺省或空对象，避免将用户误传的 Wi-Fi 或凭据当成配置修改。

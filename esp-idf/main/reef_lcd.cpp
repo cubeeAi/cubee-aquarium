@@ -1,7 +1,6 @@
 #include "reef_lcd.h"
 
-#include <array>
-#include <cstdlib>
+#include <algorithm>
 #include <cstring>
 
 #include "driver/spi_master.h"
@@ -26,26 +25,6 @@ bool colorDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void 
   return woken == pdTRUE;
 }
 
-/**
- * 数值取自上游 Glyphs.js 中随项目发布的 Adafruit 5×7 字形子集。
- * 许可见 AquariumHome/Adafruit-GFX-font-license.txt。
- */
-using Glyph = std::array<uint8_t, 5>;
-Glyph findGlyph(char c) {
-  switch (c) {
-    case '.': return {0, 0, 96, 96, 0};
-    case '-': return {8, 8, 8, 8, 8};
-    case '_': return {64, 64, 64, 64, 64};
-    case '(': return {0, 28, 34, 65, 0};
-    case ')': return {0, 65, 34, 28, 0};
-    case '~': return {2, 1, 2, 4, 2};
-    case 'Y': return {3, 4, 120, 4, 3};
-    case 'o': return {56, 68, 68, 68, 56};
-    case '<': return {0, 8, 20, 34, 65};
-    case '>': return {0, 65, 34, 20, 8};
-    default: return {};
-  }
-}
 } // namespace
 
 void ReefLcd::init() {
@@ -107,6 +86,51 @@ void ReefLcd::fillScreen(uint16_t color) {
   std::memset(pixels_, 0, sizeof pixels_);
 }
 
+void ReefLcd::beginIndexed2x(const uint8_t *rgb565, const uint8_t *frame, int colors) {
+  colors_ = colors;
+  for (int i = 0; i < colors; ++i) palette_[i] = rgb565[i * 2] | (rgb565[i * 2 + 1] << 8);
+  for (int y = 0; y < H; y += 2) {
+    auto *line = pixels_ + y * W;
+    for (int x = 0; x < W; x += 2) line[x] = line[x + 1] = *frame++;
+    std::memcpy(line + W, line, W);
+  }
+}
+
+void ReefLcd::drawIndexed2x(const uint8_t *sprite, int x, int y, int width, int height, bool flip) {
+  for (int sy = 0; sy < height; ++sy) {
+    for (int sx = 0; sx < width; ++sx) {
+      const uint8_t index = sprite[sy * width + (flip ? width - 1 - sx : sx)];
+      if (!index) continue;
+      const int left = x + sx * 2, top = y + sy * 2;
+      for (int dy = 0; dy < 2; ++dy) for (int dx = 0; dx < 2; ++dx) {
+        const int px = left + dx, py = top + dy;
+        if (px >= 0 && px < W && py >= 0 && py < H) pixels_[py * W + px] = index;
+      }
+    }
+  }
+}
+
+void ReefLcd::drawScaled(const uint8_t *sprite, int sw, int sh, int x, int y,
+                         int width, int height, bool flip) {
+  if (!sprite || sw <= 0 || sh <= 0 || width <= 0 || height <= 0) return;
+  const int left = std::max(0, x), right = std::min(W, x + width);
+  const int top = std::max(0, y), bottom = std::min(H, y + height);
+  if (left >= right || top >= bottom) return;
+  // 只映射可见目标列。透明源像素保留已经画好的背景和摆件。
+  uint8_t columns[W];
+  for (int px = left; px < right; ++px) {
+    const int sx = (px - x) * sw / width;
+    columns[px] = flip ? sw - 1 - sx : sx;
+  }
+  for (int py = top; py < bottom; ++py) {
+    const auto *line = sprite + ((py - y) * sh / height) * sw;
+    auto *row = pixels_ + py * W;
+    for (int px = left; px < right; ++px) {
+      if (const uint8_t pixel = line[columns[px]]) row[px] = pixel;
+    }
+  }
+}
+
 void ReefLcd::push() {
   // 一条 DMA 输出结束后才复用 RGB565 转换缓冲，传输超时会报告失败。
   for (int y = 0; y < H; y += kRows) {
@@ -122,20 +146,6 @@ void ReefLcd::push() {
 
 void ReefLcd::drawPixel(int x, int y, uint16_t color) {
   if (x >= 0 && x < W && y >= 0 && y < H) pixels_[y * W + x] = colorIndex(color);
-}
-
-void ReefLcd::drawLine(int x0, int y0, int x1, int y1, uint16_t color) {
-  // 与上游 GFX 同样从长轴扫描，绘制整数坐标连线。
-  bool steep = std::abs(y1 - y0) > std::abs(x1 - x0);
-  if (steep) { std::swap(x0, y0); std::swap(x1, y1); }
-  if (x0 > x1) { std::swap(x0, x1); std::swap(y0, y1); }
-  int dx = x1 - x0, dy = std::abs(y1 - y0), err = dx / 2, step = y0 < y1 ? 1 : -1;
-  for (; x0 <= x1; ++x0) {
-    if (steep) drawPixel(y0, x0, color);
-    else drawPixel(x0, y0, color);
-    err -= dy;
-    if (err < 0) { y0 += step; err += dx; }
-  }
 }
 
 void ReefLcd::drawCircle(int x, int y, int r, uint16_t color) {
@@ -154,18 +164,4 @@ void ReefLcd::drawCircle(int x, int y, int r, uint16_t color) {
       drawPixel(x + sx * yy, y + sy * xx, color);
     }
   }
-}
-
-void ReefLcd::write(char c) {
-  const auto glyph = findGlyph(c);
-  for (int gx = 0; gx < 5; ++gx) for (int gy = 0; gy < 8; ++gy) {
-    if (!(glyph[gx] & (1U << gy))) continue;
-    for (int dx = 0; dx < scale_; ++dx) for (int dy = 0; dy < scale_; ++dy)
-      drawPixel(x_ + gx * scale_ + dx, y_ + gy * scale_ + dy, ink_);
-  }
-  x_ += 6 * scale_;
-}
-
-void ReefLcd::print(const char *text) {
-  while (*text) write(*text++);
 }

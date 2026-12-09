@@ -1,5 +1,7 @@
 #include "reef_mqtt.h"
+#include "reef_farm.h"
 #include "reef_network.h"
+#include "reef_scene.h"
 #include "services/mqtt_protocol.h"
 #include "services/network_recovery.h"
 
@@ -9,12 +11,15 @@
 #include <ctime>
 #include <deque>
 
+#include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
+#include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "mqtt_client.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -24,6 +29,7 @@ using mqtt_protocol::Json;
 constexpr char kTag[] = "reef_mqtt";
 constexpr char kFactoryPartition[] = "factory_nvs", kFactoryNamespace[] = "factory_cfg";
 constexpr uint64_t kMqttRetryMs = 10000;
+constexpr uint64_t kReportRetryMs = 5000;
 constexpr std::time_t kEarliestTime = 1700000000;
 
 struct Identity {
@@ -39,7 +45,7 @@ struct Incoming {
 };
 
 Identity identity;
-std::string cmdTopic, respTopic, ackTopic, reqTopic;
+std::string cmdTopic, respTopic, ackTopic, reqTopic, telemetryTopic;
 esp_mqtt_client_handle_t mqtt = nullptr;
 std::mutex lock;
 deskbuddy_network::ConnectionState session;
@@ -58,10 +64,24 @@ struct ConfigRequest {
   unsigned attempts = 0;
 } config;
 unsigned telemetryInterval = 60;
+
+// 由网络工作任务独占。重连后重新上报版本和首份状态，启动标识保持到下次重启。
+struct ReportSchedule {
+  uint64_t versionAt = 0;
+  uint64_t statusAt = 0;
+  uint64_t retryAt = 0, sceneAt = 0;
+  reef::ReportCursor scene;
+  reef::farm::ReportCursor farm;
+  uint64_t farmAt = 0, changesAt = 0, progressAt = 0;
+  bool versionSent = false;
+  bool statusSent = false;
+  bool portalOpen = false;
+} reports;
 int rebootMessage = -1, lastPublished = -1;
 bool rebootAcked = false;
 uint64_t rebootDeadline = 0;
-std::string lastRebootAck;
+std::string lastRebootAck, sceneAck;
+uint64_t sceneAckAt = 0;
 
 uint64_t nowMs() { return esp_timer_get_time() / 1000; }
 
@@ -101,9 +121,140 @@ std::string makeAck(const std::string &id, bool ok, const char *code, const char
 
 // SDK outbox 只负责传输。业务接单、完成和请求重试继续围绕 reqId 处理。
 int enqueue(const std::string &topic, const std::string &payload) {
-  return mqtt && ready.load() && !payload.empty()
+  return mqtt && ready.load() && !payload.empty() && payload.size() <= mqtt_protocol::kMaxMessageBytes
       ? esp_mqtt_client_enqueue(mqtt, topic.c_str(), payload.c_str(), payload.size(), 1, 0, true)
       : -1;
+}
+
+// 平台普通状态和版本信息共用遥测 Topic，采集时间用 Unix 秒。
+Json reportEnvelope(std::time_t stamp) {
+  Json doc(cJSON_CreateObject(), cJSON_Delete);
+  if (!doc || !cJSON_AddNumberToObject(doc.get(), "schemaVersion", 1) ||
+      !cJSON_AddNumberToObject(doc.get(), "ts", static_cast<double>(stamp)) ||
+      !cJSON_AddStringToObject(doc.get(), "firmwareVersion", esp_app_get_description()->version)) doc.reset();
+  return doc;
+}
+
+// 在本次启动第一次联网时生成 UUID，MQTT 重连仍使用同一个 bootId。
+const char *bootId() {
+  static char id[37]{};
+  if (!id[0]) {
+    uint8_t bytes[16]{};
+    esp_fill_random(bytes, sizeof bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    std::snprintf(id, sizeof id, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+                  bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                  bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+  }
+  return id;
+}
+
+// 按现有 versionInfo 物模型报告运行中的固件版本、分区和实际 UTC 时间。
+bool publishVersionReport(std::time_t stamp) {
+  std::tm utc{};
+  char reportedAt[21]{};
+  if (!gmtime_r(&stamp, &utc) || !std::strftime(reportedAt, sizeof reportedAt, "%Y-%m-%dT%H:%M:%SZ", &utc))
+    return false;
+
+  auto doc = reportEnvelope(stamp);
+  if (!doc) return false;
+  auto *version = cJSON_AddObjectToObject(doc.get(), "versionInfo");
+  if (!version) return false;
+  auto *hardware = cJSON_AddObjectToObject(version, "hardware");
+  auto *boot = cJSON_AddObjectToObject(version, "boot");
+  auto *modules = cJSON_AddArrayToObject(version, "modules");
+  Json module(cJSON_CreateObject(), cJSON_Delete);
+  if (!hardware || !boot || !modules || !module ||
+      !cJSON_AddNumberToObject(version, "schemaVersion", 1) ||
+      !cJSON_AddStringToObject(version, "reportedAt", reportedAt) ||
+      !cJSON_AddStringToObject(hardware, "model", "CB-AQM-001") ||
+      !cJSON_AddStringToObject(hardware, "chipModel", "ESP32") ||
+      !cJSON_AddStringToObject(boot, "bootId", bootId()) ||
+      !cJSON_AddStringToObject(module.get(), "moduleCode", "MAIN") ||
+      !cJSON_AddStringToObject(module.get(), "artifactType", "FIRMWARE") ||
+      !cJSON_AddStringToObject(module.get(), "version", esp_app_get_description()->version))
+    return false;
+  const auto *running = esp_ota_get_running_partition();
+  if (running && !cJSON_AddStringToObject(boot, "appSlot", running->label)) return false;
+  if (!cJSON_AddItemToArray(modules, module.get())) return false;
+  module.release();
+  return enqueue(telemetryTopic, serialize(doc.get())) >= 0;
+}
+
+// STA 有 IP 时才会上报。AP 记录读取失败时省略 RSSI，配网窗口变化时只补报该字段。
+bool publishStatusReport(std::time_t stamp, bool full, bool portalOpen, bool hasStationIp) {
+  auto doc = reportEnvelope(stamp);
+  if (!doc || !cJSON_AddBoolToObject(doc.get(), "configPortalActive", portalOpen)) return false;
+  if (full) {
+    wifi_ap_record_t ap{};
+    if (!cJSON_AddBoolToObject(doc.get(), "wifiConnected", hasStationIp)) return false;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK && !cJSON_AddNumberToObject(doc.get(), "rssi", ap.rssi))
+      return false;
+  }
+  // 普通状态也走平台的可靠收件路径，和版本快照共用现有有界 outbox。
+  return enqueue(telemetryTopic, serialize(doc.get())) >= 0;
+}
+
+// versionInfo 独立用 QoS 1，普通状态按平台基准间隔错峰。失败重试有下限，避免填满 outbox。
+// 当前布局和本机资源在同一操作后一起上报。重连会清空游标并补报两个快照。
+void publishSceneReport(uint64_t now, std::time_t stamp) {
+  if (now < reports.sceneAt) return;
+  reports.sceneAt = now + 500;
+  auto doc = reportEnvelope(stamp);
+  reef::ReportCursor next;
+  if (!doc || !reef::addReport(doc.get(), reports.scene, next)) return;
+  if (enqueue(telemetryTopic, serialize(doc.get())) >= 0) reports.scene = next;
+  else reports.sceneAt = now + kReportRetryMs;
+}
+
+void publishSceneProgress(uint64_t now, std::time_t stamp) {
+  if (now < reports.progressAt) return;
+  for (int i = 0; i < 3; ++i) {
+    const auto progress = reef::pendingProgress();
+    if (!progress.stage) return;
+    auto doc = reportEnvelope(stamp);
+    if (!reef::addProgress(doc.get(), progress) || enqueue(telemetryTopic, serialize(doc.get())) < 0) {
+      reports.progressAt = now + kReportRetryMs;
+      return;
+    }
+    reef::clearProgress(progress);
+  }
+}
+
+void publishFarmReport(uint64_t now, std::time_t stamp) {
+  if (now < reports.farmAt) return;
+  reports.farmAt = now + 500;
+  auto doc = reportEnvelope(stamp);
+  reef::farm::ReportCursor next;
+  if (!doc || !reef::farm::addReport(doc.get(), reports.farm, next)) return;
+  if (enqueue(telemetryTopic, serialize(doc.get())) >= 0) reports.farm = next;
+  else reports.farmAt = now + kReportRetryMs;
+}
+
+void publishReports(uint64_t now, bool hasStationIp) {
+  const std::time_t stamp = std::time(nullptr);
+  publishSceneReport(now, stamp);
+  publishFarmReport(now, stamp);
+  if (!reports.versionSent && now >= reports.versionAt) {
+    reports.versionSent = publishVersionReport(stamp);
+    reports.versionAt = now + kReportRetryMs;
+    if (reports.versionSent) ESP_LOGI(kTag, "versionInfo queued");
+  }
+  if (now < reports.retryAt) return;
+  const bool full = now >= reports.statusAt;
+  const bool portalOpen = reefProvisioningOpen();
+  if (!full && (!reports.statusSent || portalOpen == reports.portalOpen)) return;
+  if (!publishStatusReport(stamp, full, portalOpen, hasStationIp)) {
+    reports.retryAt = now + kReportRetryMs;
+    return;
+  }
+  reports.statusSent = true;
+  reports.portalOpen = portalOpen;
+  if (full) {
+    reports.statusAt = now + uint64_t(telemetryInterval) * (80 + esp_random() % 41) * 10;
+    ESP_LOGI(kTag, "telemetry status queued");
+  }
 }
 
 void reject(const std::string &id, const char *code, const char *message) {
@@ -129,11 +280,37 @@ void acceptCommand(const std::string &payload) {
     reject(id, "BAD_PAYLOAD", "invalid command envelope");
     return;
   }
-  if (!mqtt_protocol::supported_command(type)) {
-    reject(id, "UNSUPPORTED_TYPE", "unsupported command for Pocket Reef");
+  if (type == reef::farm::kApplyFarm) {
+    // 已有结果在重启或重连后照常重放。新命令先有持久接单位置，再入 ACK outbox。
+    reef::farm::Operation operation;
+    if (!reef::farm::readOperation(id, cJSON_GetObjectItemCaseSensitive(doc.get(), "payload"), operation) ||
+        !reef::farm::readCommandStamp(doc.get(), operation.stamp)) {
+      reject(id, "BAD_PAYLOAD", "invalid farm operation");
+      return;
+    }
+    const auto code = reef::farm::admit(operation, !rebootDeadline);
+    if (code == "ACCEPTED") return;
+    const bool success = code == "DONE";
+    enqueue(ackTopic, makeAck(id, success, code.c_str(),
+                             success ? "farm operation applied" : code.c_str()));
     return;
   }
-  if (!mqtt_protocol::empty_service_payload(cJSON_GetObjectItemCaseSensitive(doc.get(), "payload"))) {
+  if (!mqtt_protocol::supported_command(type)) {
+    reject(id, "UNSUPPORTED_TYPE", "unsupported command for Cubee Aquarium");
+    return;
+  }
+  const auto *params = cJSON_GetObjectItemCaseSensitive(doc.get(), "payload");
+  if (type == reef::kApply) {
+    if (const std::string code = reef::replay(id); !code.empty()) {
+      const bool success = code == "DONE";
+      enqueue(ackTopic, makeAck(id, success, code.c_str(), success ? "scene applied" : "scene apply failed"));
+      return;
+    }
+    if (!reef::validCommand(id, params)) {
+      reject(id, "BAD_PAYLOAD", "invalid scene composition");
+      return;
+    }
+  } else if (!mqtt_protocol::empty_service_payload(params)) {
     reject(id, "BAD_PAYLOAD", "command accepts no parameters");
     return;
   }
@@ -166,9 +343,15 @@ void executeCommand() {
   const std::string payload = commandInbox.take(&id);
   if (payload.empty()) return;
   auto doc = mqtt_protocol::parse_object(payload);
-  const bool reboot = field(doc.get(), "type") == "reboot";
+  const std::string type = field(doc.get(), "type");
+  const bool reboot = type == "reboot";
   std::string ack;
-  if (reboot) {
+  if (type == reef::kApply) {
+    const auto *params = cJSON_GetObjectItemCaseSensitive(doc.get(), "payload");
+    if (const char *error = reef::submit(id, params))
+      ack = makeAck(id, false, error, "scene task unavailable");
+    else return;
+  } else if (reboot) {
     ack = makeAck(id, true, "DONE", "device reboot scheduled");
     if (persistReboot(ack)) lastRebootAck = ack;
     else ack = makeAck(id, false, "INTERNAL_ERROR", "cannot store reboot acknowledgement");
@@ -193,6 +376,9 @@ void executeCommand() {
 void requestConfig(unsigned currentSession) {
   if (sessionObserved != currentSession) {
     sessionObserved = currentSession;
+    reports = {};
+    reef::farm::reportSessionStarted();
+    reports.statusAt = nowMs() + esp_random() % 60001;
     if (config.json.empty() || config.attempts >= 3) config = {};
     else config.next = 0; // 网络重连时继续原 getConfig 请求，不重新生成 reqId。
   }
@@ -215,8 +401,10 @@ void requestConfig(unsigned currentSession) {
   }
 }
 
-void acceptConfig(const std::string &payload) {
+// req/resp 共用一个主题，资源地址按类型及独立 reqId 匹配。
+void acceptResponse(const std::string &payload) {
   auto doc = mqtt_protocol::parse_object(payload);
+  if (doc && (reef::acceptLookup(doc.get()) || reef::farm::acceptResponse(doc.get()))) return;
   if (!doc || config.json.empty() || !mqtt_protocol::valid_envelope(doc.get()) ||
       field(doc.get(), "reqId") != config.id || field(doc.get(), "type") != "getConfig" ||
       field(doc.get(), "code") != "DONE" ||
@@ -225,8 +413,10 @@ void acceptConfig(const std::string &payload) {
   const auto *interval = cJSON_GetObjectItemCaseSensitive(value, "telemetryIntervalSec");
   const auto *schema = cJSON_GetObjectItemCaseSensitive(value, "schemaVersion");
   const auto *model = cJSON_GetObjectItemCaseSensitive(value, "model");
-  if (!cJSON_IsObject(value) || (model && !cJSON_IsString(model)) || field(value, "deviceId") != identity.device ||
-      field(value, "productKey") != identity.product || field(value, "model").size() > 100 ||
+  // 平台允许尚未设置设备型号，getConfig 此时会显式返回 model: null。
+  if (!cJSON_IsObject(value) || (model && !cJSON_IsNull(model) && !cJSON_IsString(model)) ||
+      field(value, "deviceId") != identity.device || field(value, "productKey") != identity.product ||
+      field(value, "model").size() > 100 ||
       !cJSON_IsNumber(schema) || schema->valuedouble != 1 ||
       !cJSON_IsNumber(interval) || interval->valuedouble < 1 || interval->valuedouble > 86400 ||
       std::floor(interval->valuedouble) != interval->valuedouble) return;
@@ -365,6 +555,7 @@ void reefMqttPrepare() {
   respTopic = base + "/resp";
   ackTopic = base + "/cmd/ack";
   reqTopic = base + "/req";
+  telemetryTopic = base + "/telemetry";
   nvs_handle_t runtime;
   if (nvs_open("reef_mqtt", NVS_READONLY, &runtime) == ESP_OK) {
     lastRebootAck = readString(runtime, "reboot_v1", 768);
@@ -378,6 +569,8 @@ void reefMqttPrepare() {
   timeConfig.server_from_dhcp = !ntp;
   timeConfig.wait_for_sync = false;
   timeConfig.start = false;
+  // 只有 SNTP 同步回调建立可信墙钟，开机默认时间或时间门槛无法证明断电时长。
+  timeConfig.sync_cb = [](timeval *) { reef::farm::clockSynchronized(); };
   timeService = esp_netif_sntp_init(&timeConfig) == ESP_OK;
 }
 
@@ -389,7 +582,24 @@ void reefMqttTick(bool hasStationIp) {
     std::lock_guard<std::mutex> guard(lock);
     shouldReboot = rebootDeadline && (rebootAcked || now >= rebootDeadline);
   }
-  if (shouldReboot) esp_restart();
+  if (shouldReboot) {
+    reef::farm::checkpoint();
+    esp_restart();
+  }
+  // 资源安装任务断线时也可能完成。取回结论并将已接单操作落盘后再等待网络。
+  if (sceneAck.empty()) {
+    auto result = reef::takeResult();
+    if (result.farmAsset) {
+      reef::farm::completeInstallation(std::move(result));
+    } else if (!result.id.empty()) {
+      const bool success = result.code == "DONE";
+      sceneAck = makeAck(result.id, success, result.code.c_str(),
+                         success ? "scene applied" : "scene apply failed");
+      commandInbox.complete(result.id, sceneAck);
+      sceneAckAt = 0;
+    }
+  }
+  reef::farm::drive();
 
   if (!hasStationIp) {
     if (started) stopClient();
@@ -432,9 +642,36 @@ void reefMqttTick(bool hasStationIp) {
   requestConfig(currentSession);
   if (!message.payload.empty()) {
     if (message.command) acceptCommand(message.payload);
-    else acceptConfig(message.payload);
+    else acceptResponse(message.payload);
+  }
+
+  // 入队失败由持久接单槽在本次会话继续尝试。超时前绝不开放执行。
+  if (const auto id = reef::farm::acceptanceDue(); !id.empty()) {
+    if (enqueue(ackTopic, makeAck(id, true, "ACCEPTED", "farm operation queued")) >= 0)
+      reef::farm::accepted(id);
+  }
+  if (const auto request = reef::lookupMessage(now); !request.empty()) enqueue(reqTopic, request);
+  if (now >= reports.changesAt) {
+    // MQTT worker 只做有界轮询；业务确认和退避由持久补报状态决定。
+    auto batch = reef::farm::changeRequest(std::time(nullptr));
+    reports.changesAt = now + 250;
+    if (!batch.empty()) enqueue(reqTopic, batch);
+  }
+  const auto farmAck = reef::farm::pendingAck();
+  if (!farmAck.id.empty()) {
+    const bool success = farmAck.code == "DONE";
+    if (enqueue(ackTopic, makeAck(farmAck.id, success, farmAck.code.c_str(),
+                                 success ? "farm operation applied" : farmAck.code.c_str())) >= 0)
+      reef::farm::clearAck(farmAck.id);
+  }
+  // 进度单独上报，布局和鱼群快照独立重连和重试。
+  publishSceneProgress(now, std::time(nullptr));
+  if (!sceneAck.empty() && now >= sceneAckAt) {
+    if (enqueue(ackTopic, sceneAck) >= 0) sceneAck.clear();
+    else sceneAckAt = now + kReportRetryMs;
   }
   executeCommand();
+  publishReports(now, hasStationIp);
 }
 
 bool reefMqttReady() { return ready.load(); }
