@@ -74,6 +74,7 @@ struct ReportSchedule {
   reef::ReportCursor scene;
   reef::farm::ReportCursor farm;
   uint64_t farmAt = 0, changesAt = 0, progressAt = 0;
+  uint64_t farmRecoveryAt = 0;
   bool versionSent = false;
   bool statusSent = false;
   bool portalOpen = false;
@@ -228,9 +229,12 @@ void publishFarmReport(uint64_t now, std::time_t stamp) {
   reports.farmAt = now + 500;
   auto doc = reportEnvelope(stamp);
   reef::farm::ReportCursor next;
-  if (!doc || !reef::farm::addReport(doc.get(), reports.farm, next)) return;
-  if (enqueue(telemetryTopic, serialize(doc.get())) >= 0) reports.farm = next;
-  else reports.farmAt = now + kReportRetryMs;
+  const bool refresh = reports.farmRecoveryAt && now >= reports.farmRecoveryAt;
+  if (!doc || !reef::farm::addReport(doc.get(), refresh ? reef::farm::ReportCursor{} : reports.farm, next)) return;
+  if (enqueue(telemetryTopic, serialize(doc.get())) >= 0) {
+    reports.farm = std::move(next);
+    if (refresh) reports.farmRecoveryAt = 0;
+  } else reports.farmAt = now + kReportRetryMs;
 }
 
 void publishReports(uint64_t now, bool hasStationIp) {
@@ -380,6 +384,9 @@ void requestConfig(unsigned currentSession) {
     reports = {};
     reef::farm::reportSessionStarted();
     reef::starterSessionStarted();
+    // 跳过建立连接所在的 Unix 秒，另补一份覆盖重连过早时尚未过期的旧投放。
+    reports.farmAt = nowMs() + 1100;
+    reports.farmRecoveryAt = nowMs() + 61000;
     reports.statusAt = nowMs() + esp_random() % 60001;
     if (config.json.empty() || config.attempts >= 3) config = {};
     else config.next = 0; // 网络重连时继续原 getConfig 请求，不重新生成 reqId。

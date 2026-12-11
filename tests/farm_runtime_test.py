@@ -294,7 +294,8 @@ void starter(bool reboot) {
   reef::ReportCursor sceneCursor;
   farm::ReportCursor farmCursor;
   assert(reef::addReport(telemetry.get(), {}, sceneCursor));
-  assert(!farm::addReport(telemetry.get(), {}, farmCursor));
+  assert(farm::addReport(telemetry.get(), {}, farmCursor));
+  assert(str(get(telemetry.get(), "fishFarmState"), "farmEpoch") == "0");
   const auto *capabilities = get(telemetry.get(), "resourceCapabilities");
   assert(str(capabilities, "profileCode") == "REEF_INDEXED_V1");
   assert(get(capabilities, "loaderVersion")->valueint == 1);
@@ -712,6 +713,29 @@ void resume() {
   report = parse_object(farm::changeRequest(startWall / 1000 + 31));
   assert(str(cJSON_GetArrayItem(changes(report), 0), "kind") == "MATURED");
   std::puts("PASS restart, trusted time, exact resend, ACK cleanup, mature before harvest, binding isolation, offline growth");
+}
+
+// 无鱼、无已受理操作的设备也会生成可用于回收鱼苗的快照。
+void recoverySnapshot() {
+  setTime(0, startWall + 40000);
+  farm::clockSynchronized();
+  auto initial = snapshot();
+  const auto *empty = get(initial.get(), "fishFarmState");
+  assert(str(empty, "farmEpoch") == "0" && str(empty, "stateRevision") == "0");
+  assert(cJSON_IsString(get(empty, "pendingOperationId")) && str(empty, "pendingOperationId").empty());
+  assert(str(empty, "lastResultSeq") == "0" && cJSON_GetArraySize(get(empty, "fish")) == 0);
+  assert(farm::admit(release(1, 101, 2, 600, 6, 1)) == "STALE_OPERATION");
+  auto current = release(2, 102, 2, 600, 6, 1);
+  current.stamp = wall / 1000;
+  assert(farm::admit(current) == "ACCEPTED");
+  auto pending = snapshot();
+  assert(str(get(pending.get(), "fishFarmState"), "pendingOperationId") == current.id);
+  setTime(5001, startWall + 45001);
+  farm::tick(clockMs);
+  auto expired = snapshot();
+  const auto *proof = get(expired.get(), "fishFarmState");
+  assert(str(proof, "pendingOperationId").empty() && str(proof, "lastResultSeq") == "1");
+  assert(cJSON_GetArraySize(get(proof, "fish")) == 0);
 }
 
 void bounds() {
@@ -1223,6 +1247,7 @@ int main(int argc, char **argv) {
   else if (phase == "seed") seed();
   else if (phase == "resume") resume();
   else if (phase == "bounds") bounds();
+  else if (phase == "recovery-snapshot") recoverySnapshot();
   else if (phase == "ack") acceptQueue();
   else if (phase == "feeding-motion") { swimmingArt(); feedingMotion(); }
   else if (phase == "unlimited-seed") feedUnlimited(false);
@@ -1385,6 +1410,7 @@ def main():
             ("already", ("starter-already",)),
             ("ineligible", ("starter-ineligible",)),
             ("bounds", ("bounds",)),
+            ("recovery-snapshot", ("recovery-snapshot",)),
             ("ack", ("ack",)),
             ("feeding-motion", ("feeding-motion",)),
             ("unlimited", ("unlimited-seed", "unlimited-resume")),

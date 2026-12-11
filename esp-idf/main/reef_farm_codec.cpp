@@ -403,6 +403,8 @@ bool writeSnapshot(cJSON *root, const State &state, uint64_t extraMs) {
   auto *doc = cJSON_AddObjectToObject(root, "fishFarmState");
   if (!doc || !addId(doc, "farmEpoch", state.epoch) ||
       !addId(doc, "stateRevision", state.revision) ||
+      !cJSON_AddStringToObject(doc, "pendingOperationId", state.pending.id.c_str()) ||
+      !addId(doc, "lastResultSeq", state.lastSeq) ||
       !cJSON_AddBoolToObject(doc, "canFeed", state.canFeed())) return false;
   auto *fish = cJSON_AddArrayToObject(doc, "fish");
   if (!fish) return false;

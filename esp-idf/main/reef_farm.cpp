@@ -22,6 +22,8 @@ constexpr uint64_t kCheckpointMs = 60000, kStoreRetryMs = 5000;
 constexpr uint64_t kAcceptTimeoutMs = 5000, kAcceptRetryMs = 250;
 constexpr uint64_t kReportDelaysMs[] = {5000, 10000, 20000, 40000, 80000, 120000};
 constexpr uint64_t kEarliestWallMs = 1700000000000ULL;
+// Core 的投放窗口为 30 秒。用原命令时间戳在快照后本地阻断过期投放。
+constexpr uint64_t kReleaseWindowSeconds = 30;
 
 // MQTT worker 与 LCD 主循环共享状态事务，网络回调只设置简短的原子标志。
 // 独立显示锁保护只读快照，渲染不等待磁盘和 HTTPS。
@@ -32,6 +34,8 @@ nvs_handle_t storage = 0;
 uint8_t activeSlot = 1;
 std::atomic<bool> trustedClock{false};
 uint64_t baseMs = 0, retryAt = 0;
+// 可信快照发出后的下限只增不减，校时回拨也不会重新开放旧指令。
+uint64_t closedReleaseThrough = 0;
 uint64_t bootWallMs = 0, restoredEpoch = 0;
 std::vector<uint64_t> restoredBatches;
 bool restoreTime = false, bootInterrupted = false, acceptedAck = false;
@@ -343,6 +347,8 @@ std::string admit(const Operation &op, bool acceptingNew) {
     }
     if (pendingReportPolicy && pendingReportPolicy->blocked) return "REPORT_CONFLICT";
   }
+  if (op.action == Action::Release && closedReleaseThrough &&
+      op.stamp <= closedReleaseThrough) return "STALE_OPERATION";
   if (!acceptingNew) return "BUSY";
   if (!storage) return "STORAGE_UNAVAILABLE";
   const uint64_t now = monotonicMs();
@@ -449,14 +455,21 @@ void checkpoint() {
 
 bool addReport(cJSON *root, const ReportCursor &sent, ReportCursor &next) {
   std::lock_guard<std::mutex> guard(transaction);
-  if (!state.epoch) return false;
-  next = {state.epoch, state.revision,
-          state.changes.empty() ? state.lastSeq : state.changes.front().seq - 1};
-  if (next.epoch == sent.epoch && next.revision == sent.revision &&
-      next.acknowledged == sent.acknowledged) return false;
+  if (!storage) return false;
   const uint64_t now = monotonicMs();
+  const uint64_t stamp = wallMs() / 1000;
+  const uint64_t acknowledged = state.changes.empty() ? state.lastSeq : state.changes.front().seq - 1;
+  if (sent.initialized && state.epoch == sent.epoch && state.revision == sent.revision &&
+      acknowledged == sent.acknowledged && state.lastSeq == sent.lastResultSeq &&
+      state.pending.id == sent.pendingOperationId && (stamp != 0) == sent.clockTrusted) return false;
+  if (auto *time = cJSON_GetObjectItemCaseSensitive(root, "ts"); cJSON_IsNumber(time)) {
+    cJSON_SetNumberValue(time, static_cast<double>(stamp));
+  } else if (!cJSON_AddNumberToObject(root, "ts", static_cast<double>(stamp))) return false;
   // Core 只采纳已确认批次的快照。结算推进后即使鱼群不再变化，也补发当前全量快照。
-  return writeSnapshot(root, state, now > baseMs ? now - baseMs : 0);
+  if (!writeSnapshot(root, state, now > baseMs ? now - baseMs : 0)) return false;
+  next = {state.epoch, state.revision, acknowledged, state.lastSeq, state.pending.id, true, stamp != 0};
+  if (stamp > kReleaseWindowSeconds) closedReleaseThrough = std::max(closedReleaseThrough, stamp - kReleaseWindowSeconds);
+  return true;
 }
 
 void reportSessionStarted() {

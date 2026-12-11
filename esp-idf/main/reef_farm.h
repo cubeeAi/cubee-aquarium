@@ -59,7 +59,9 @@ void clearAck(const std::string &id);
 void checkpoint();
 
 struct ReportCursor {
-  uint64_t epoch = 0, revision = 0, acknowledged = 0;
+  uint64_t epoch = 0, revision = 0, acknowledged = 0, lastResultSeq = 0;
+  std::string pendingOperationId;
+  bool initialized = false, clockTrusted = false;
 };
 
 // 首次连接、业务状态变化以及 Core 确认变更后生成全量快照。
