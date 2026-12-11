@@ -86,11 +86,14 @@ bool restore() {
 }
 
 // 仅在事务提交后更新画面引用。未换代的鱼继续共用已安装精灵，下载失败无需重读原鱼素材。
-void publishVisual(const std::shared_ptr<const FishSprite> &sprite = {}) {
+void publishVisual(const std::shared_ptr<const FishSprite> &sprite, const FeedVisual &feeding) {
   const auto prior = visual();
   auto next = std::make_shared<Visual>();
   next->epoch = state.epoch;
   next->atMs = baseMs;
+  // 成长检查点和造景切换不会再次撒食。换代以及重启后的快照没有旧动画事件。
+  if (feeding.id) next->feeding = feeding;
+  else if (prior && prior->epoch == state.epoch) next->feeding = prior->feeding;
   for (const auto &batch : state.batches) {
     VisibleBatch fish{batch, {}};
     if (prior && prior->epoch == state.epoch) {
@@ -123,7 +126,8 @@ bool addElapsed(State &next, uint64_t now, uint64_t wall) {
 }
 
 bool commit(State next, uint64_t now, bool timeResolved,
-            const std::shared_ptr<const FishSprite> &sprite = {}) {
+            const std::shared_ptr<const FishSprite> &sprite = {},
+            const FeedVisual &feeding = {}) {
   if (!save(next)) {
     retryAt = now + kStoreRetryMs;
     ESP_LOGW(kTag, "farm snapshot write failed");
@@ -136,7 +140,7 @@ bool commit(State next, uint64_t now, bool timeResolved,
   state = std::move(next);
   baseMs = now;
   retryAt = 0;
-  publishVisual(sprite);
+  publishVisual(sprite, feeding);
   return true;
 }
 
@@ -144,10 +148,30 @@ void finish(const char *error, const std::shared_ptr<const FishSprite> &asset = 
   State next = state;
   const uint64_t now = monotonicMs();
   const bool timeResolved = addElapsed(next, now, wallMs());
+  FeedVisual feeding;
+  if (!error && next.pending.action == Action::Feed) {
+    size_t count = 0;
+    for (const auto &batch : next.batches)
+      if (batch.canFeed()) feeding.batches[count++] = batch.id;
+  }
   // 先推完成熟，再执行 HARVEST。它的 catches 总引用已生成 MATURED 的批次。
   const char *failure = next.finish(error);
+  if (!failure && feeding.batches.front()) {
+    feeding.id = next.revision;
+    feeding.atMs = now;
+  }
   const Result ack{state.pending.id, failure ? failure : "DONE"};
-  if (!commit(std::move(next), now, timeResolved, failure ? nullptr : asset)) return;
+  const bool harvesting = state.pending.action == Action::Harvest;
+  if (!commit(std::move(next), now, timeResolved, failure ? nullptr : asset, feeding)) return;
+  if (harvesting) {
+    const auto &change = state.changes.back();
+    if (failure) ESP_LOGW(kTag, "HARVEST saved seq=%llu error=%s",
+                          static_cast<unsigned long long>(change.seq), failure);
+    for (const auto &item : change.catches)
+      ESP_LOGI(kTag, "HARVEST saved seq=%llu batch=%llu count=%d",
+               static_cast<unsigned long long>(change.seq),
+               static_cast<unsigned long long>(item.batch), item.count);
+  }
   acceptedAck = replayAcceptance = false;
   acceptAt = acceptDeadline = 0;
   finalAck = ack;
@@ -232,6 +256,21 @@ void prepare() {
   display = std::move(next);
 }
 
+bool storageReady() {
+  std::lock_guard<std::mutex> guard(transaction);
+  return storage != 0;
+}
+
+bool protectFishPackages(std::vector<std::string> &pinned) {
+  std::lock_guard<std::mutex> guard(transaction);
+  if (!storage) return false;
+  // 读取持久状态而非精灵指针，资源下载或落盘重试期间也保留必要的包。
+  for (const auto &batch : state.batches) pinned.push_back(batch.resource.artifact);
+  if (!state.pending.id.empty() && state.pending.action == Action::Release)
+    pinned.push_back(state.pending.resource.artifact);
+  return true;
+}
+
 void clockSynchronized() { trustedClock = true; }
 
 std::shared_ptr<const Visual> visual() {
@@ -258,6 +297,39 @@ void tick(uint64_t now) {
   State next = state;
   const bool timeResolved = addElapsed(next, now, wall);
   commit(std::move(next), now, timeResolved);
+}
+
+bool registerStarter(const StarterGrant &grant) {
+  std::lock_guard<std::mutex> guard(transaction);
+  // 同代次达到 seq=1 后，重复回执也不能恢复已经捞出的鱼。晚到的旧代次照样收口。
+  if (state.epoch > grant.epoch || (state.epoch == grant.epoch && state.lastSeq >= 1))
+    return true;
+  const uint64_t now = monotonicMs();
+  if (!storage || now < retryAt) return false;
+  const bool replaced = state.epoch < grant.epoch;
+  State next = replaced ? State{} : state;
+  if (next.revision == kDecimalMax) return false;
+  auto sprite = loadFishSprite(grant.batch.resource);
+  if (!sprite) return false;
+  next.epoch = grant.epoch;
+  ++next.revision;
+  next.wallMs = wallMs();
+  next.lastSeq = 1;
+  // Core 已确认 STARTER，因此没有本地 STARTER 或 MATURED 记录需要再发送。
+  next.batches.push_back(grant.batch);
+  if (!commit(std::move(next), now, replaced, sprite)) return false;
+  if (replaced) {
+    acceptedAck = bootInterrupted = replayAcceptance = false;
+    acceptAt = acceptDeadline = 0;
+    pendingReportPolicy.reset();
+    reportAt = reportAttempts = reportFailures = 0;
+    finalAck = {};
+    installed = {};
+  }
+  ESP_LOGI(kTag, "STARTER mature batch saved epoch=%llu batch=%llu count=%d",
+           static_cast<unsigned long long>(grant.epoch),
+           static_cast<unsigned long long>(grant.batch.id), grant.batch.count);
+  return true;
 }
 
 std::string admit(const Operation &op, bool acceptingNew) {
@@ -461,6 +533,8 @@ bool acceptResponse(cJSON *doc) {
   if (save(next)) {
     state = std::move(next);
     reportAt = reportAttempts = reportFailures = 0;
+    ESP_LOGI(kTag, "fish farm changes acknowledged seq=%llu",
+             static_cast<unsigned long long>(acknowledged));
   } else retryAt = now + kStoreRetryMs;
   return true;
 }

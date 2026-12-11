@@ -31,10 +31,14 @@ extern uint64_t clockMs;
 extern unsigned downloadAttempts;
 extern std::string downloadBody;
 extern size_t downloadOffset;
+extern bool failSceneWrite, failFarmWrite;
 void observeDownload();
 
 inline int64_t esp_timer_get_time() { return clockMs * 1000; }
-inline void esp_fill_random(void *ptr, size_t n) { std::memset(ptr, 0x2a, n); }
+inline void esp_fill_random(void *ptr, size_t n) {
+  static uint8_t byte = 0x2a;
+  std::memset(ptr, byte++, n);
+}
 inline size_t heap_caps_get_free_size(int) { return 96 * 1024; }
 inline size_t heap_caps_get_largest_free_block(int) { return 80 * 1024; }
 inline size_t heap_caps_get_minimum_free_size(int) { return heap_caps_get_free_size(0); }
@@ -72,6 +76,8 @@ inline int nvs_get_blob(nvs_handle_t, const char *key, void *out, size_t *size) 
   return ESP_OK;
 }
 inline int nvs_set_blob(nvs_handle_t, const char *key, const void *data, size_t size) {
+  if ((failSceneWrite && std::strcmp(key, "layout_v1") == 0) ||
+      (failFarmWrite && std::strcmp(key, "active") == 0)) return -1;
   std::ofstream out(directory + "/nvs-" + key, std::ios::binary);
   return out.write(static_cast<const char *>(data), size) ? ESP_OK : -1;
 }
@@ -134,6 +140,7 @@ TEST = r"""
 #include <unistd.h>
 
 #include "reef_farm.h"
+#include "reef_feeding.h"
 #include "services/mqtt_protocol.h"
 
 namespace farm = reef::farm;
@@ -144,6 +151,7 @@ uint64_t clockMs = 0, wall = 0;
 unsigned downloadAttempts = 0;
 std::string downloadBody;
 size_t downloadOffset = 0;
+bool failSceneWrite = false, failFarmWrite = false, failFishRename = false;
 std::vector<int> downloadSamples;
 
 void observeDownload() {
@@ -168,6 +176,7 @@ extern "C" FILE *__wrap_fopen(const char *path, const char *mode) {
 extern "C" DIR *__wrap_opendir(const char *path) { return __real_opendir(mapped(path).c_str()); }
 extern "C" int __wrap_unlink(const char *path) { return __real_unlink(mapped(path).c_str()); }
 extern "C" int __wrap_rename(const char *from, const char *to) {
+  if (failFishRename && std::string_view(to) == "/reef/203.rip") { errno = EIO; return -1; }
   return __real_rename(mapped(from).c_str(), mapped(to).c_str());
 }
 extern "C" int __wrap_stat(const char *path, struct stat *out) {
@@ -213,7 +222,8 @@ std::string id(unsigned number) {
 }
 
 farm::Operation release(unsigned op, uint64_t batch, int count, int grow, int boost, int maxFeeds) {
-  return {id(op), 2, startWall / 1000 + op, farm::Action::Release, batch, 77, count, {"", "clownfish"},
+  return {id(op), 2, startWall / 1000 + op, farm::Action::Release, batch, 77, count,
+          {"388967363699015681", "lantern-goby-jade"},
           {1, 12, grow, boost, maxFeeds, 12, 48}};
 }
 
@@ -264,6 +274,263 @@ Json snapshot() {
   farm::ReportCursor cursor;
   assert(farm::addReport(doc.get(), {}, cursor));
   return doc;
+}
+
+// 验证新机装入包内真实产物和首报，本地成鱼展示不占用 Core 批次。
+void starter(bool reboot) {
+  const auto screen = reef::frame();
+  assert(screen && screen->background.width == 120 && screen->background.height == 120);
+  // 验证默认背景直接引用原始 RIP1 字节，避免新开局挤压 TLS 堆。
+  assert(screen->background.flashPixels && screen->background.pixels.empty());
+  assert(screen->background.data()[120 * 120 - 1] < screen->palette.colors);
+  assert(screen->objects.size() == 1 && screen->fish.size() == 1);
+  assert(screen->objects[0].x == 120 && screen->objects[0].y == 165);
+  assert(screen->objects[0].image.width == 21 && screen->objects[0].image.height == 32);
+  assert(screen->fish[0].image.width == 16 && screen->fish[0].image.height == 16);
+  assert(!farm::visual());
+  assert(farm::changeRequest(startWall / 1000).empty());
+
+  Json telemetry(cJSON_CreateObject(), cJSON_Delete);
+  reef::ReportCursor sceneCursor;
+  farm::ReportCursor farmCursor;
+  assert(reef::addReport(telemetry.get(), {}, sceneCursor));
+  assert(!farm::addReport(telemetry.get(), {}, farmCursor));
+  const auto *capabilities = get(telemetry.get(), "resourceCapabilities");
+  assert(str(capabilities, "profileCode") == "REEF_INDEXED_V1");
+  assert(get(capabilities, "loaderVersion")->valueint == 1);
+  const auto *resources = get(telemetry.get(), "localResources");
+  const auto *layout = get(telemetry.get(), "sceneLayout");
+  const auto *composition = get(layout, "composition");
+  const auto *objects = get(composition, "objects");
+  const auto *fish = get(composition, "fish");
+  assert(cJSON_IsNumber(get(layout, "layoutRevision")) && get(layout, "layoutRevision")->valueint == 1);
+  assert(!str(layout, "layoutEpoch").empty() && !get(layout, "lastAppliedReqId"));
+  assert(str(get(composition, "scene"), "artifactId") == "388966570388357120");
+  assert(str(get(composition, "scene"), "assetKey") == "coral-sunrise");
+  assert(cJSON_GetArraySize(objects) == 1 && cJSON_GetArraySize(fish) == 1);
+  const auto *object = cJSON_GetArrayItem(objects, 0);
+  assert(str(object, "instanceId") == "starter-seaweed");
+  assert(str(get(object, "resource"), "artifactId") == "388970329772392449");
+  assert(str(get(object, "resource"), "assetKey") == "kenney-seaweed-green-b");
+  const auto *goby = cJSON_GetArrayItem(fish, 0);
+  assert(get(goby, "count")->valueint == 1);
+  assert(str(get(goby, "resource"), "artifactId") == "388967363699015681");
+  assert(str(get(goby, "resource"), "assetKey") == "lantern-goby-jade");
+  assert(cJSON_GetArraySize(get(resources, "scenes")) == 1);
+  assert(cJSON_GetArraySize(get(resources, "objects")) == 1);
+  assert(cJSON_GetArraySize(get(resources, "fish")) == (reboot ? 2 : 1));
+  assert(!std::ifstream(directory + "/.incoming"));
+  assert(reboot || !std::ifstream(directory + "/123.rip"));
+  std::puts(reboot ? "PASS starter reboot preserves installed additions and validates layout"
+                   : "PASS offline starter first boot clears old packets and reports three packages");
+}
+
+// 准备旧固件曾选中的下载场景，以及一条仍引用下载素材的在缸鱼。
+void legacyResourcesSetup() {
+  auto op = release(1, 101, 1, 60, 15, 1);
+  op.resource = {"124", "lantern-goby-jade"};
+  apply(op);
+  Json telemetry(cJSON_CreateObject(), cJSON_Delete);
+  reef::ReportCursor cursor;
+  assert(reef::addReport(telemetry.get(), {}, cursor));
+  const auto epoch = str(get(telemetry.get(), "sceneLayout"), "layoutEpoch");
+  const auto scene = parse_object(R"({"expectedLayoutRevision":1,"expectedLayoutEpoch":")" + epoch +
+      R"(","composition":{"objects":[],"fish":[],"scene":{"artifactId":"125","assetKey":"coral-sunrise"}}})");
+  assert(!reef::submit("legacy-layout", scene.get()));
+  assert(reef::takeResult().code == "DONE");
+}
+
+void upgradedResources(bool reboot) {
+  const auto fish = farm::visual();
+  const reef::Ref pinned{"124", "lantern-goby-jade"};
+  assert(fish && fish->batches.size() == 1 && fish->batches.front().batch.resource == pinned);
+  assert(fish->batches.front().sprite);
+  Json telemetry(cJSON_CreateObject(), cJSON_Delete);
+  reef::ReportCursor cursor;
+  assert(reef::addReport(telemetry.get(), {}, cursor));
+  const auto *layout = get(telemetry.get(), "sceneLayout");
+  assert(get(layout, "layoutRevision")->valueint == 3);
+  assert(str(get(get(layout, "composition"), "scene"), "artifactId") == "388966570388357120");
+  const auto *resources = get(telemetry.get(), "localResources");
+  assert(cJSON_GetArraySize(get(resources, "scenes")) == 1);
+  assert(cJSON_GetArraySize(get(resources, "fish")) == (reboot ? 3 : 2));
+  assert(std::ifstream(directory + "/124.rip") && !std::ifstream(directory + "/125.rip") &&
+         !std::ifstream(directory + "/126.rip"));
+  if (reboot) assert(std::ifstream(directory + "/127.rip"));
+  std::puts(reboot ? "PASS later reboot keeps newly downloaded assets"
+                   : "PASS upgrade deletes legacy packages, resets obsolete layout, and pins live farm assets");
+}
+
+constexpr uint64_t starterEpoch = 388977002000000001ULL;
+constexpr uint64_t starterBatch = 388977002000000002ULL;
+constexpr uint64_t starterSpecies = 388975180354945024ULL;
+const std::string registered = R"({"status":"REGISTERED","acknowledgedSeq":"1","farmEpoch":"388977002000000001",)"
+    R"("batchId":"388977002000000002","speciesId":"388975180354945024","quantity":1,)"
+    R"("rules":{"version":"5","capacity":12,"growSeconds":60,"boostSeconds":15,"maxFeeds":4,"juvenileWidth":14,"adultWidth":38}})";
+
+Json rejectStarter(const std::string &reqId, const char *code, const char *message) {
+  return parse_object(R"({"schemaVersion":1,"ts":1796716802,"type":"reportFishFarmChanges","reqId":")" +
+      reqId + R"(","ok":false,"code":")" + code + R"(","message":")" + message + R"(","payload":null})");
+}
+
+// 先持久化请求，再模拟首报发出后、回执到达前断电。
+void beginStarterClaim() {
+  const std::string packet = reef::starterMessage(1000, startWall / 1000);
+  assert(!packet.empty() && reef::starterBlocksFarmAdmission());
+  assert(farm::admit(action(1, farm::Action::Harvest), !reef::starterBlocksFarmAdmission()) == "BUSY");
+  const auto doc = parse_object(packet);
+  assert(mqtt_protocol::valid_envelope(doc.get()));
+  assert(str(doc.get(), "type") == farm::kReportFarm);
+  const auto *payload = get(doc.get(), "payload");
+  const auto *changes = get(payload, "changes");
+  assert(cJSON_GetArraySize(payload) == 1 && !get(payload, "farmEpoch"));
+  assert(cJSON_IsArray(changes) && cJSON_GetArraySize(changes) == 1);
+  const auto *row = cJSON_GetArrayItem(changes, 0);
+  assert(cJSON_GetArraySize(row) == 4 && str(row, "seq") == "1" && str(row, "kind") == "STARTER");
+  const auto *resource = get(row, "resource");
+  assert(cJSON_GetArraySize(resource) == 2);
+  assert(str(resource, "artifactId") == "388967363699015681");
+  assert(str(resource, "assetKey") == "lantern-goby-jade");
+  assert(cJSON_IsNumber(get(row, "count")) && get(row, "count")->valueint == 1);
+  std::ofstream(directory + "/starter-request") << packet;
+}
+
+void claimStarter() {
+  std::ifstream stored(directory + "/starter-request", std::ios::binary);
+  const std::string first((std::istreambuf_iterator<char>(stored)), std::istreambuf_iterator<char>());
+  const auto request = parse_object(first);
+  assert(request);
+  const auto firstId = str(request.get(), "reqId");
+  const auto before = reef::frame();
+  // 重启与超时后保持正文和 reqId；已明确拒绝的请求在重连后使用新 reqId。
+  assert(reef::starterMessage(1000, startWall / 1000 + 5) == first);
+  assert(reef::starterMessage(5999, startWall / 1000 + 9).empty());
+  assert(reef::starterMessage(6000, startWall / 1000 + 10) == first);
+  auto unbound = rejectStarter(firstId, "A0321", "owner not bound");
+  assert(reef::acceptStarterResponse(unbound.get(), 6001) && !reef::starterBlocksFarmAdmission());
+  assert(reef::starterMessage(6002, startWall / 1000 + 10).empty() && reef::frame() == before);
+  reef::starterSessionStarted();
+  const auto retry = parse_object(reef::starterMessage(7000, startWall / 1000 + 11));
+  assert(retry);
+  const auto retryId = str(retry.get(), "reqId");
+  assert(retryId != firstId);
+  auto stale = parse_object(reply(firstId, farm::kReportFarm, registered));
+  assert(!reef::acceptStarterResponse(stale.get(), 7001));
+  auto resultWithoutGrant = parse_object(reply(retryId, farm::kReportFarm, R"({"acknowledgedSeq":"1"})"));
+  assert(reef::acceptStarterResponse(resultWithoutGrant.get(), 7001));
+  assert(!reef::starterCommitPending() && reef::frame() == before);
+
+  auto done = parse_object(reply(retryId, farm::kReportFarm, registered));
+  failFarmWrite = true;
+  assert(reef::acceptStarterResponse(done.get(), 7002));
+  assert(reef::starterMessage(7002, startWall / 1000 + 11).empty() && reef::frame() == before);
+  assert(reef::starterCommitPending() && !farm::visual());
+  std::puts("PASS STARTER wire format, persistent timeout replay, unbound retry and response dispatch");
+}
+
+void failStarterSceneCommit() {
+  assert(reef::starterCommitPending() && !farm::visual());
+  const auto before = reef::frame();
+  failSceneWrite = true;
+  assert(reef::starterMessage(1000, startWall / 1000 + 12).empty() && reef::frame() == before);
+  assert(reef::starterCommitPending());
+  assert(farm::visual() && farm::visual()->batches.size() == 1);
+  std::puts("PASS STARTER receipt recovery commits farm before scene and withstands a scene write failure");
+}
+
+void completeStarterClaim() {
+  const auto initialFarm = farm::visual();
+  assert(initialFarm && initialFarm->batches.size() == 1 && reef::starterCommitPending());
+  const auto &starter = initialFarm->batches.front();
+  assert(starter.sprite && starter.batch.id == starterBatch && starter.batch.widthAt(0) == 38);
+  assert(starter.batch.widthAt(0, 28, 56) == 56);
+  auto youngster = starter.batch;
+  youngster.mature = false;
+  youngster.agedMs = 0;
+  assert(youngster.widthAt(0, 28, 56) == 28);
+  assert(youngster.widthAt(youngster.targetMs() / 2, 28, 56) == 42);
+  youngster.rules.adultWidth = 80;
+  assert(youngster.widthAt(youngster.targetMs(), 28, 56) == 80);
+  const auto oldScene = reef::frame();
+  reef::ReportCursor sent;
+  Json initial(cJSON_CreateObject(), cJSON_Delete);
+  assert(reef::addReport(initial.get(), {}, sent));
+  const auto epoch = str(get(initial.get(), "sceneLayout"), "layoutEpoch");
+  assert(reef::starterMessage(1000, startWall / 1000 + 13).empty());
+  assert(!reef::starterCommitPending() && farm::visual() == initialFarm && reef::frame() != oldScene);
+  assert(reef::frame()->fish.empty());
+  Json outgoing(cJSON_CreateObject(), cJSON_Delete);
+  reef::ReportCursor changed;
+  assert(reef::addReport(outgoing.get(), sent, changed) && changed.catalog == sent.catalog);
+  const auto *layout = get(outgoing.get(), "sceneLayout");
+  assert(str(layout, "layoutEpoch") == epoch && get(layout, "layoutRevision")->valueint == 2);
+  assert(!get(layout, "lastAppliedReqId"));
+  assert(cJSON_GetArraySize(get(get(layout, "composition"), "fish")) == 0);
+  const auto telemetry = snapshot();
+  const auto *state = get(telemetry.get(), "fishFarmState");
+  assert(str(state, "farmEpoch") == std::to_string(starterEpoch));
+  assert(cJSON_IsFalse(get(state, "canFeed")));
+  const auto *fish = cJSON_GetArrayItem(get(state, "fish"), 0);
+  assert(str(fish, "batchId") == std::to_string(starterBatch));
+  assert(str(fish, "stage") == "MATURE" && get(fish, "growthPermille")->valueint == 1000);
+  assert(farm::changeRequest(startWall / 1000).empty());
+
+  auto harvest = action(1, farm::Action::Harvest);
+  harvest.epoch = starterEpoch;
+  harvest.species = starterSpecies;
+  apply(harvest);
+  const auto packet = farm::changeRequest(startWall / 1000);
+  const auto harvestReport = parse_object(packet);
+  assert(harvestReport && cJSON_GetArraySize(changes(harvestReport)) == 1);
+  const auto *caught = cJSON_GetArrayItem(changes(harvestReport), 0);
+  assert(str(caught, "kind") == "HARVEST" && str(caught, "seq") == "2");
+  assert(str(cJSON_GetArrayItem(get(caught, "catches"), 0), "batchId") == std::to_string(starterBatch));
+  auto normalAck = parse_object(reply(str(harvestReport.get(), "reqId"), farm::kReportFarm,
+      R"({"acknowledgedSeq":"2"})"));
+  assert(!reef::acceptStarterResponse(normalAck.get(), 1500) && farm::acceptResponse(normalAck.get()));
+  farm::StarterGrant replay;
+  const auto payload = parse_object(registered);
+  assert(farm::readStarterGrant(payload.get(), {"388967363699015681", "lantern-goby-jade"}, replay));
+  assert(farm::registerStarter(replay) && farm::visual()->batches.empty());
+  assert(farm::changeRequest(startWall / 1000).empty());
+  std::puts("PASS STARTER maturity snapshot and seq=2 harvest use the authorized batch without resurrection");
+}
+
+void finishStarterWithoutGrant(bool notEligible) {
+  apply(release(1, 101, 1, 10, 5, 1));
+  const auto fish = farm::visual();
+  const auto first = parse_object(reef::starterMessage(1000, startWall / 1000));
+  const auto reqId = str(first.get(), "reqId");
+  auto terminal = notEligible ? rejectStarter(reqId, "RESOURCE_CONFLICT", "STARTER_NOT_ELIGIBLE") :
+      parse_object(reply(reqId, farm::kReportFarm, R"({"status":"ALREADY_REGISTERED","acknowledgedSeq":"1"})"));
+  assert(reef::acceptStarterResponse(terminal.get(), 1001));
+  assert(reef::starterMessage(1001, startWall / 1000).empty());
+  assert(!reef::starterCommitPending() && fish == farm::visual() && reef::frame()->fish.empty());
+  std::puts(notEligible ? "PASS STARTER_NOT_ELIGIBLE preserves farm state"
+                        : "PASS ALREADY_REGISTERED preserves farm state");
+}
+
+void reopenClaim(bool afterScene) {
+  reef::starterSessionStarted();
+  assert(reef::starterMessage(1000, startWall / 1000).empty());
+  assert(reef::frame() && reef::frame()->fish.empty());
+  reef::ReportCursor cursor;
+  Json telemetry(cJSON_CreateObject(), cJSON_Delete);
+  assert(reef::addReport(telemetry.get(), {}, cursor));
+  const auto *layout = get(telemetry.get(), "sceneLayout");
+  assert(get(layout, "layoutRevision")->valueint == (afterScene ? 3 : 2));
+  if (afterScene) {
+    assert(str(layout, "lastAppliedReqId") == "scene-after-starter");
+    std::puts("PASS starter grant survives restart and a later scene commit");
+    return;
+  }
+
+  // 普通造景命令提交新修订时应继续保存已发放标记。
+  const auto next = parse_object(R"({"expectedLayoutRevision":2,"expectedLayoutEpoch":")" +
+      str(layout, "layoutEpoch") +
+      R"(","composition":{"objects":[],"fish":[],"scene":{"artifactId":"388966570388357120","assetKey":"coral-sunrise"}}})");
+  assert(!reef::submit("scene-after-starter", next.get()));
+  assert(reef::takeResult().code == "DONE");
 }
 
 void sceneTransaction() {
@@ -344,12 +611,16 @@ void seed() {
   setTime(3000, startWall + 3000);
   apply(release(2, 102, 1, 22, 3, 1));
   setTime(5000, startWall + 5000);
+  assert(farm::visual()->feeding.id == 0);
   apply(action(3, farm::Action::Feed));
   auto screen = farm::visual();
+  assert(screen->feeding.id && screen->feeding.atMs == 5000);
+  assert(screen->feeding.batches[0] == 101 && screen->feeding.batches[1] == 102);
+  assert(farm::admit(action(3, farm::Action::Feed)) == "DONE" && farm::visual() == screen);
   assert(screen->batches.size() == 2);
   assert(screen->batches[0].batch.id == 101 && screen->batches[0].batch.mature);
   assert(screen->batches[1].batch.id == 102 && screen->batches[1].batch.agedMs == 5000);
-  assert(screen->batches[1].batch.feeds == 1 && !screen->batches[1].batch.canFeed());
+  assert(screen->batches[1].batch.feeds == 1 && screen->batches[1].batch.canFeed());
   assert(screen->batches[1].batch.widthAt(1000) > screen->batches[1].batch.rules.juvenileWidth);
   sceneTransaction();
 
@@ -374,6 +645,7 @@ void seed() {
 }
 
 void resume() {
+  assert(farm::visual()->feeding.id == 0);
   assert(farm::visual()->batches.size() == 1 && farm::visual()->batches[0].sprite);
   assert(farm::visual()->batches[0].batch.agedMs == 8000);
   setTime(1000, startWall + 29000);
@@ -515,6 +787,145 @@ void finishAndConfirm(const farm::Operation &op, uint64_t expectedSeq, const cha
   ack(packet, "\"" + std::to_string(expectedSeq) + "\"");
 }
 
+// 真实开局素材向左，旧素材向右，未知素材保持原图。尾摆共用不加帧的原始中间姿态。
+void swimmingArt() {
+  using reef::Facing;
+  const auto goby = reef::fishProfile(reef::frame()->fish.front().key);
+  const auto old = reef::fishProfile("8x8fish00");
+  const auto unknown = reef::fishProfile("lantern-goby-unreleased");
+  assert(goby.native == Facing::Left && old.native == Facing::Right);
+  assert(!reef::mirrorFish(goby, Facing::Left) && reef::mirrorFish(goby, Facing::Right));
+  assert(reef::mirrorFish(old, Facing::Left) && !reef::mirrorFish(old, Facing::Right));
+  assert(unknown.native == Facing::Unknown && !reef::mirrorFish(unknown, Facing::Left));
+  assert(reef::fishProfile("pocket-puffer-ice").style == reef::SwimStyle::Hover);
+  assert(reef::fishProfile("sand-skate-jade").style == reef::SwimStyle::Glide);
+  assert(reef::fishProfile("ribbon-eel-ice").tailRoot == 6);
+
+  constexpr size_t side = reef::kSpriteSide;
+  const uint8_t *neutral = reef::frame()->fish.front().image.data();
+  reef::FishFrames art;
+  art.prepare(neutral, goby);
+  assert(art.pixels(neutral, 2) == neutral);
+  for (unsigned phase : {0, 1, 3, 4}) {
+    const auto *pixels = art.pixels(neutral, phase);
+    assert(pixels != neutral);
+    assert(!std::equal(neutral, neutral + side * side, pixels));
+    assert(std::count(pixels, pixels + side * side, 0) == std::count(neutral, neutral + side * side, 0));
+    for (size_t y = 0; y < side; ++y)
+      assert(std::equal(neutral + y * side, neutral + y * side + goby.tailRoot, pixels + y * side));
+  }
+  reef::FishPixels rightFish{};
+  rightFish[5 * side + 1] = 3;
+  rightFish[5 * side + 13] = 4;
+  art.prepare(rightFish.data(), old);
+  const auto *rightTail = art.pixels(rightFish.data(), 4);
+  assert(rightTail[5 * side + 13] == 4 && rightTail[7 * side + 1] == 3);
+  art.prepare(rightFish.data(), unknown);
+  assert(art.pixels(rightFish.data(), 4) == rightFish.data());
+
+  // 横向位移决定镜像，鱼到边缘先减速再掉头，整个精灵保留在可视范围。
+  reef::FishMotion motion;
+  motion.start(196, 100, 18, 0, Facing::Right);
+  bool turned = false;
+  for (unsigned i = 0; i < 60; ++i) {
+    const float prevX = motion.x;
+    motion.advance(goby, 56, i * .075f, .075f);
+    assert(motion.x >= 36.f && motion.x <= 204.f);
+    if (motion.x < prevX - .05f) {
+      assert(motion.facing == Facing::Left);
+      turned = true;
+    }
+  }
+  assert(turned);
+  std::puts("PASS native orientation, tail frames, stable head and edge turn");
+}
+
+// 六鱼同缸时只由附近三鱼追食，颗粒错开下沉，啄食停顿后再游向下一粒。
+void feedingMotion() {
+  reef::FeedingAnimation animation;
+  std::array<reef::FishMotion, reef::kFish> swimmers;
+  std::array<reef::FeedingFish, reef::kFish> candidates{};
+  auto sync = [&] {
+    for (size_t i = 0; i < candidates.size(); ++i)
+      candidates[i] = {101, unsigned(i), swimmers[i].x, swimmers[i].y};
+  };
+  for (size_t i = 0; i < swimmers.size(); ++i) {
+    const float x = 66 + (i % 3) * 53, y = i < 3 ? 106 : 181;
+    swimmers[i].start(x, y, 17, i * .7f, reef::Facing::Right);
+  }
+  sync();
+  animation.update(2, 5, 1000, 1000, candidates);
+  assert(animation.pellets().size() == 12);
+  assert(animation.pellets()[0].y > 0 && animation.pellets()[1].y == 0);
+  const float surface = animation.pellets()[0].y;
+  animation.update(2, 5, 1000, 2000, candidates);
+  assert(animation.pellets()[0].y == surface + 20 && animation.pellets()[0].x < 40);
+  std::array<reef::FoodPellet *, 3> targets{};
+  for (unsigned i = 0; i < swimmers.size(); ++i) {
+    const auto target = animation.target(101, i, swimmers[i]);
+    if (i < targets.size()) {
+      assert(target && std::find(targets.begin(), targets.end(), target) == targets.end());
+      targets[i] = target;
+    } else {
+      assert(!target);
+    }
+  }
+
+  const auto profile = reef::fishProfile("lantern-goby-jade");
+  bool paused = false;
+  for (uint64_t now = 2075; now <= 10750; now += 75) {
+    sync();
+    animation.update(2, 5, 1000, now, candidates);
+    for (unsigned i = 0; i < swimmers.size(); ++i) {
+      auto &fish = swimmers[i];
+      auto *food = animation.target(101, i, fish);
+      const float beforeX = fish.x;
+      fish.advance(profile, 56, (now - 1000) / 1000.f, .075f, food);
+      assert(std::abs(fish.x - beforeX) <= 34 * .075f + .01f);
+      if (fish.bite > 0) {
+        paused = true;
+        assert(fish.vx == 0 && fish.vy == 0);
+      }
+    }
+  }
+  assert(paused);
+  const auto remaining = std::count_if(animation.pellets().begin(), animation.pellets().end(),
+                                       [](const reef::FoodPellet &pellet) { return pellet.visible; });
+  assert(remaining <= 4);
+  animation.update(2, 5, 1000, 11000, candidates);
+  assert(std::none_of(animation.pellets().begin(), animation.pellets().end(),
+                      [](const reef::FoodPellet &pellet) { return pellet.visible; }));
+  animation.update(3, 0, 0, 11010, candidates);
+  assert(!animation.target(101, 0, swimmers[0]));
+  animation.update(3, 1, 1000, 11010, candidates);
+  assert(!animation.pellets()[0].visible);
+  std::puts("PASS one handful of slow-sinking food, nearest hunters, bite and event expiry");
+}
+
+void feedUnlimited(bool resumed) {
+  if (!resumed) {
+    apply(release(1, 101, 1, 12, 3, 0));
+    apply(action(2, farm::Action::Feed));
+    apply(action(3, farm::Action::Feed));
+    assert(farm::visual()->batches.front().batch.feeds == 2);
+    assert(cJSON_IsTrue(get(get(snapshot().get(), "fishFarmState"), "canFeed")));
+    return;
+  }
+  assert(farm::visual()->batches.front().batch.feeds == 2);
+  assert(farm::visual()->feeding.id == 0);
+  assert(cJSON_IsTrue(get(get(snapshot().get(), "fishFarmState"), "canFeed")));
+  apply(action(4, farm::Action::Feed));
+  setTime(1000, startWall + 1000);
+  apply(action(5, farm::Action::Feed));
+  const auto screen = farm::visual();
+  assert(screen->batches.front().batch.mature && screen->batches.front().batch.feeds == 4);
+  assert(screen->feeding.batches[0] == 101);
+  assert(cJSON_IsFalse(get(get(snapshot().get(), "fishFarmState"), "canFeed")));
+  apply(action(6, farm::Action::Feed), "NO_FEEDABLE_FISH");
+  assert(farm::visual()->feeding.id == screen->feeding.id);
+  std::puts("PASS unlimited juvenile feeds survive restart and stop at maturity");
+}
+
 void retention() {
   finishAndConfirm(release(1, 101, 1, 60000, 1, 1000), 1);
   // 使用一个长成长批次，连续完成真实成功的 FEED，确保确认后的旧日志可回收。
@@ -600,21 +1011,231 @@ void migrateOld() {
   std::puts("PASS RFM1 full journal migration preserves pending report and reclaims confirmed results");
 }
 
+// 生成真实 RIP1 鱼包，便于验证按包回收、跨多个素材计数和新包的键校验。
+std::string fishPackage(std::initializer_list<std::pair<std::string, int>> assets) {
+  const uint8_t header[] = {'R','I','P','1',3,uint8_t(assets.size()),2,0,0,0,255,255};
+  std::string body(reinterpret_cast<const char *>(header), sizeof header);
+  for (const auto &[key, count] : assets) {
+    const char entry[] = {char(key.size()), 16, 16, char(count)};
+    body.append(entry, sizeof entry);
+    body += key;
+    body += std::string(16 * 16, 1);
+  }
+  return body;
+}
+
+bool hasCachedPackage(const cJSON *items, const char *artifact) {
+  const cJSON *item = nullptr;
+  cJSON_ArrayForEach(item, items) if (str(item, "artifactId") == artifact) return true;
+  return false;
+}
+
+// 从原有满库存开始使用真实投放入口验证回收。换入和换出各一个条目时，遥测也必须更新。
+void fishCacheEviction() {
+  const auto put = [](unsigned number, const char *artifact, const char *key, const char *result = "DONE") {
+    auto op = release(number, 1000 + number, 1, 60, 12, 6);
+    op.resource = {artifact, key};
+    apply(op, result);
+  };
+  put(1, "101", "kept-farm");
+  reef::ReportCursor cursor;
+  Json initial(cJSON_CreateObject(), cJSON_Delete);
+  assert(reef::addReport(initial.get(), {}, cursor));
+  const auto *layout = get(initial.get(), "sceneLayout");
+  const auto scene = parse_object(R"({"expectedLayoutRevision":1,"expectedLayoutEpoch":")" +
+      str(layout, "layoutEpoch") +
+      R"(","composition":{"objects":[],"scene":{"artifactId":"388966570388357120","assetKey":"coral-sunrise"},"fish":[{"count":1,"resource":{"artifactId":"100","assetKey":"cache-fish"}}]}})");
+  assert(!reef::submit("eviction-layout", scene.get()));
+  assert(reef::takeResult().code == "DONE");
+  Json before(cJSON_CreateObject(), cJSON_Delete);
+  assert(reef::addReport(before.get(), {}, cursor));
+  const auto *original = get(get(before.get(), "localResources"), "fish");
+  assert(cJSON_GetArraySize(original) == reef::kStoredFish);
+  const auto display = reef::frame();
+
+  // 无效素材键和无法腾出足够库存的包，即便在满库存时也不能丢弃旧包。
+  downloadBody = fishPackage({{"different-key", 1}});
+  put(2, "198", "new-fish", "RESOURCE_INVALID");
+  downloadBody = fishPackage({{"new-fish", 6}, {"second-fish", 6}});
+  put(3, "199", "new-fish", "INVENTORY_LIMIT");
+  reef::ReportCursor unchanged;
+  Json noChange(cJSON_CreateObject(), cJSON_Delete);
+  assert(!reef::addReport(noChange.get(), cursor, unchanged));
+  assert(std::ifstream(directory + "/102.rip") && !std::ifstream(directory + "/.incoming"));
+
+  downloadBody = fishPackage({{"new-fish", 1}});
+  put(4, "200", "new-fish");
+  reef::ReportCursor after;
+  Json firstSwap(cJSON_CreateObject(), cJSON_Delete);
+  assert(reef::addReport(firstSwap.get(), cursor, after) && after.catalog != cursor.catalog);
+  const auto *updated = get(get(firstSwap.get(), "localResources"), "fish");
+  assert(cJSON_GetArraySize(updated) == reef::kStoredFish);
+  assert(hasCachedPackage(updated, "200") && !hasCachedPackage(updated, "102"));
+  assert(!std::ifstream(directory + "/102.rip") && std::ifstream(directory + "/200.rip"));
+  // 100 是展示鱼，101 包内有两条素材，其中一条正用于成长。即使它们的时间最早也不淘汰。
+  assert(reef::frame() == display && std::ifstream(directory + "/100.rip") &&
+         std::ifstream(directory + "/101.rip"));
+
+  downloadBody = fishPackage({{"new-fish", 1}, {"other-fish", 1}});
+  put(5, "201", "new-fish");
+  assert(!std::ifstream(directory + "/103.rip") && !std::ifstream(directory + "/104.rip"));
+  assert(std::ifstream(directory + "/105.rip") && std::ifstream(directory + "/201.rip"));
+
+  // 写入失败后已经回收的闲置包仍从清单中移除，重试能完成同一个新素材的安装。
+  downloadBody = fishPackage({{"recover-fish", 1}});
+  failFishRename = true;
+  put(6, "203", "recover-fish", "STORAGE_INSUFFICIENT");
+  failFishRename = false;
+  Json afterFailure(cJSON_CreateObject(), cJSON_Delete);
+  assert(reef::addReport(afterFailure.get(), {}, after));
+  const auto *partial = get(get(afterFailure.get(), "localResources"), "fish");
+  assert(!hasCachedPackage(partial, "105") && !hasCachedPackage(partial, "203"));
+  assert(!std::ifstream(directory + "/.incoming"));
+  put(7, "203", "recover-fish");
+
+  // 已清过的旧鱼再次投放时可重新下载，不会永久耗尽可玩的鱼种。
+  downloadBody = fishPackage({{"cache-fish", 1}});
+  put(8, "102", "cache-fish");
+  assert(!std::ifstream(directory + "/106.rip") && std::ifstream(directory + "/102.rip"));
+  assert(farm::visual()->batches.size() == 5 && reef::frame() == display);
+  std::puts("PASS full fish inventory reclaims only idle packages and repeats release");
+}
+
+// 掉电恢复只按实际包重建清单，已投放的成长鱼和展示鱼仍能加载精灵。
+void fishCacheReboot() {
+  const auto farm = farm::visual();
+  assert(farm && farm->batches.size() == 5);
+  for (const auto &entry : farm->batches) assert(entry.sprite);
+  Json report(cJSON_CreateObject(), cJSON_Delete);
+  reef::ReportCursor cursor;
+  assert(reef::addReport(report.get(), {}, cursor));
+  const auto *fish = get(get(report.get(), "localResources"), "fish");
+  assert(cJSON_GetArraySize(fish) == reef::kStoredFish);
+  assert(hasCachedPackage(fish, "388967363699015681") && hasCachedPackage(fish, "100") && hasCachedPackage(fish, "101"));
+  assert(hasCachedPackage(fish, "102") && hasCachedPackage(fish, "200") && hasCachedPackage(fish, "201") && hasCachedPackage(fish, "203"));
+  assert(!hasCachedPackage(fish, "103") && !hasCachedPackage(fish, "105") && !hasCachedPackage(fish, "106"));
+  assert(reef::frame()->fish.size() == 1 && reef::frame()->fish.front().key == "cache-fish");
+  std::puts("PASS fish cache and protected sprites survive reboot");
+}
+
+// 造景和摆件使用相同的换包入口。构造可提交的完整布局，保留指定摆件的布局引用。
+void changeCachedLayout(const char *request, const char *scene,
+                        std::initializer_list<const char *> objects, const char *result = "DONE") {
+  Json state(cJSON_CreateObject(), cJSON_Delete);
+  reef::ReportCursor cursor;
+  assert(reef::addReport(state.get(), {}, cursor));
+  const auto *layout = get(state.get(), "sceneLayout");
+  std::string rows;
+  for (const auto *artifact : objects) {
+    if (!rows.empty()) rows += ',';
+    rows += R"({"instanceId":")" + std::string(artifact) +
+            R"(","x":5,"y":5,"resource":{"artifactId":")" + artifact +
+            R"(","assetKey":"kenney-seaweed-green-b"}})";
+  }
+  const auto command = parse_object(R"({"expectedLayoutEpoch":")" + str(layout, "layoutEpoch") +
+      R"(","expectedLayoutRevision":)" + std::to_string(get(layout, "layoutRevision")->valueint) +
+      R"(,"composition":{"scene":{"artifactId":")" + scene +
+      R"(","assetKey":"coral-sunrise"},"fish":[],"objects":[)" + rows + "]}}");
+  assert(command && !reef::submit(request, command.get()));
+  assert(reef::takeResult().code == result);
+}
+
+std::string cachedPackage(const char *artifact) {
+  std::ifstream file(directory + '/' + artifact + ".rip", std::ios::binary);
+  assert(file);
+  return {std::istreambuf_iterator<char>(file), {}};
+}
+
+// 满库存替换时保护开局、旧布局与待应用布局，已回收的造景和摆件仍可重新下载。
+void decorationCacheEviction() {
+  changeCachedLayout("active-layout", "301", {"411"});
+  downloadBody = cachedPackage("303");
+  changeCachedLayout("replace-scene", "306", {"411"});
+  assert(std::ifstream(directory + "/301.rip") && !std::ifstream(directory + "/302.rip"));
+  assert(std::ifstream(directory + "/306.rip") && std::ifstream(directory + "/388966570388357120.rip"));
+
+  const auto current = reef::frame();
+  // 收到与请求类别不匹配的包时，摆件库存和当前画面均不变。
+  changeCachedLayout("wrong-kind", "306", {"412", "417"}, "RESOURCE_INVALID");
+  assert(reef::frame() == current && std::ifstream(directory + "/413.rip"));
+  assert(!std::ifstream(directory + "/417.rip") && !std::ifstream(directory + "/.incoming"));
+
+  downloadBody = cachedPackage("415");
+  changeCachedLayout("new-object", "306", {"412", "417"});
+  assert(std::ifstream(directory + "/411.rip") && std::ifstream(directory + "/412.rip"));
+  assert(!std::ifstream(directory + "/413.rip") && std::ifstream(directory + "/417.rip"));
+  assert(reef::frame()->objects.size() == 2);
+  // 411 已从用中的布局退出，下一次才可回收。此前被换出的 413 可再次安装。
+  changeCachedLayout("restore-object", "306", {"412", "413"});
+  assert(!std::ifstream(directory + "/411.rip") && std::ifstream(directory + "/413.rip"));
+  assert(std::ifstream(directory + "/412.rip") && std::ifstream(directory + "/417.rip"));
+  assert(std::ifstream(directory + "/388970329772392449.rip"));
+
+  downloadBody = cachedPackage("303");
+  changeCachedLayout("restore-scene", "302", {"412", "413"});
+  assert(!std::ifstream(directory + "/301.rip") && std::ifstream(directory + "/302.rip"));
+  assert(std::ifstream(directory + "/306.rip"));
+  std::puts("PASS full scene and object caches reclaim idle packages and reinstall evicted assets");
+}
+
+// 新布局和资源清单从真实 SPIFFS 包恢复，两个类目的数量限制都仍然生效。
+void decorationCacheReboot() {
+  const auto display = reef::frame();
+  assert(display && display->objects.size() == 2 && display->fish.empty());
+  Json report(cJSON_CreateObject(), cJSON_Delete);
+  reef::ReportCursor cursor;
+  assert(reef::addReport(report.get(), {}, cursor));
+  const auto *layout = get(report.get(), "sceneLayout");
+  assert(str(layout, "lastAppliedReqId") == "restore-scene");
+  const auto *resources = get(report.get(), "localResources");
+  const auto *scenes = get(resources, "scenes");
+  assert(cJSON_GetArraySize(scenes) == reef::kStoredScenes && hasCachedPackage(scenes, "302"));
+  assert(!hasCachedPackage(scenes, "301"));
+  const auto *objects = get(resources, "objects");
+  assert(hasCachedPackage(objects, "412") && hasCachedPackage(objects, "413") && !hasCachedPackage(objects, "411"));
+  int count = 0;
+  const cJSON *item = nullptr;
+  cJSON_ArrayForEach(item, objects) count += get(item, "count")->valueint;
+  assert(count == reef::kStoredObjects);
+  std::puts("PASS new scene and object inventory survive reboot");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 3);
   directory = argv[2];
   reef::prepare();
   farm::prepare();
+  reef::migrateStarterResources();
   const std::string phase(argv[1]);
-  if (phase == "seed") seed();
+  if (phase == "starter") starter(false);
+  else if (phase == "starter-reboot") starter(true);
+  else if (phase == "legacy-resources-setup") legacyResourcesSetup();
+  else if (phase == "legacy-resources-upgrade") upgradedResources(false);
+  else if (phase == "legacy-resources-repeat") upgradedResources(true);
+  else if (phase == "starter-send") beginStarterClaim();
+  else if (phase == "starter-claim") claimStarter();
+  else if (phase == "starter-fail-scene") failStarterSceneCommit();
+  else if (phase == "starter-complete") completeStarterClaim();
+  else if (phase == "starter-already") finishStarterWithoutGrant(false);
+  else if (phase == "starter-ineligible") finishStarterWithoutGrant(true);
+  else if (phase == "starter-reopen") reopenClaim(false);
+  else if (phase == "starter-after-scene") reopenClaim(true);
+  else if (phase == "seed") seed();
   else if (phase == "resume") resume();
   else if (phase == "bounds") bounds();
   else if (phase == "ack") acceptQueue();
+  else if (phase == "feeding-motion") { swimmingArt(); feedingMotion(); }
+  else if (phase == "unlimited-seed") feedUnlimited(false);
+  else if (phase == "unlimited-resume") feedUnlimited(true);
   else if (phase == "retention") retention();
   else if (phase == "saved-retention") savedRetention();
   else if (phase == "policy") reportPolicy();
   else if (phase == "saved-policy") savedReportPolicy();
   else if (phase == "migrate") migrateOld();
+  else if (phase == "fish-cache-eviction") fishCacheEviction();
+  else if (phase == "fish-cache-reboot") fishCacheReboot();
+  else if (phase == "decoration-cache-eviction") decorationCacheEviction();
+  else if (phase == "decoration-cache-reboot") decorationCacheReboot();
   else assert(false && "unknown test case");
 }
 """
@@ -666,12 +1287,17 @@ def main():
         ):
             (work / header).write_text('#include "sdk_mock.h"\n', encoding="utf-8")
         (work / "test.cpp").write_text(TEST, encoding="utf-8")
-        asset = main_dir / "assets/coral.bin"
-        (work / "coral.S").write_text(
-            '.section .rodata\n.global _binary_coral_bin_start, _binary_coral_bin_end\n'
-            f'_binary_coral_bin_start:\n.incbin "{asset}"\n_binary_coral_bin_end:\n'
-            '.section .note.GNU-stack,"",@progbits\n', encoding="utf-8",
-        )
+        starter_assets = [main_dir / "assets" / f"{artifact}.rip" for artifact in (
+            "388966570388357120", "388970329772392449", "388967363699015681",
+        )]
+        # 主机链接使用与 ESP-IDF 嵌入产物相同的符号和原始字节。
+        asm = [".section .rodata"]
+        for asset in starter_assets:
+            symbol = f"_binary_{asset.stem}_rip"
+            asm.extend((f".global {symbol}_start, {symbol}_end",
+                        f"{symbol}_start:", f'.incbin "{asset}"', f"{symbol}_end:"))
+        asm.append('.section .note.GNU-stack,"",@progbits')
+        (work / "starter.S").write_text("\n".join(asm) + "\n", encoding="utf-8")
         for name, source in (
             ("json.o", cjson / "cJSON.c"),
             ("bounded.o", main_dir / "services/bounded_json.c"),
@@ -681,20 +1307,87 @@ def main():
         sources = [
             main_dir / name for name in (
                 "reef_assets.cpp", "reef_scene.cpp", "reef_farm_state.cpp",
-                "reef_farm_codec.cpp", "reef_farm.cpp", "services/mqtt_protocol.cpp",
+                "reef_farm_codec.cpp", "reef_farm.cpp", "reef_feeding.cpp", "reef_swim.cpp",
+                "services/mqtt_protocol.cpp",
             )
         ]
         subprocess.run(
             ["c++", "-std=c++17", "-O1", "-g", "-pthread", "-I", tmp, "-I", str(cjson),
-             "-I", str(main_dir), *map(str, sources), "test.cpp", "coral.S", "json.o", "bounded.o",
+             "-I", str(main_dir), *map(str, sources), "test.cpp", "starter.S", "json.o", "bounded.o",
              "-Wl,--wrap=fopen,--wrap=opendir,--wrap=unlink,--wrap=rename,--wrap=stat,--wrap=gettimeofday", "-o", "test"],
             check=True, cwd=work,
         )
+        starter = work / "starter"
+        starter.mkdir()
+        (starter / "123.rip").write_bytes(b"obsolete package")
+        (starter / ".incoming").write_bytes(b"interrupted install")
+        subprocess.run([str(work / "test"), "starter", str(starter)], check=True, cwd=work)
+        for asset in starter_assets:
+            assert (starter / asset.name).read_bytes() == asset.read_bytes()
+        layout = (starter / "nvs-layout_v1").read_bytes()
+        (starter / "124.rip").write_bytes(starter_assets[-1].read_bytes())
+        (starter / starter_assets[1].name).write_bytes(b"corrupt starter object")
+        unmodified = (starter / starter_assets[0].name).stat().st_mtime_ns
+        subprocess.run([str(work / "test"), "starter-reboot", str(starter)], check=True, cwd=work)
+        assert (starter / "nvs-layout_v1").read_bytes() == layout
+        assert (starter / starter_assets[0].name).stat().st_mtime_ns == unmodified
+        assert (starter / "124.rip").is_file()
+        for asset in starter_assets:
+            assert (starter / asset.name).read_bytes() == asset.read_bytes()
+        upgrade = work / "legacy-resources"
+        upgrade.mkdir()
+        subprocess.run([str(work / "test"), "starter", str(upgrade)], check=True, cwd=work)
+        for name, asset in (("124", starter_assets[-1]), ("125", starter_assets[0]), ("126", starter_assets[-1])):
+            (upgrade / f"{name}.rip").write_bytes(asset.read_bytes())
+        subprocess.run([str(work / "test"), "legacy-resources-setup", str(upgrade)], check=True, cwd=work)
+        saved_slots = {p.name: p.read_bytes() for p in upgrade.glob(".farm*")}
+        assert saved_slots
+        (upgrade / "nvs-seed_cache").unlink()
+        subprocess.run([str(work / "test"), "legacy-resources-upgrade", str(upgrade)], check=True, cwd=work)
+        assert {p.name: p.read_bytes() for p in upgrade.glob(".farm*")} == saved_slots
+        (upgrade / "127.rip").write_bytes(starter_assets[-1].read_bytes())
+        subprocess.run([str(work / "test"), "legacy-resources-repeat", str(upgrade)], check=True, cwd=work)
+        # 保留启动迁移结果，模拟用户已通过多次投放填满本地鱼素材库存。
+        fish_cache = work / "fish-cache"
+        fish_cache.mkdir()
+        subprocess.run([str(work / "test"), "starter", str(fish_cache)], check=True, cwd=work)
+        for artifact in range(100, 110):
+            keys = ["kept-farm", "shared-fish"] if artifact == 101 else ["cache-fish"]
+            payload = bytearray(b"RIP1" + bytes((3, len(keys), 2, 0, 0, 0, 255, 255)))
+            for key in keys:
+                payload.extend(bytes((len(key), 16, 16, 1)) + key.encode() + bytes((1,)) * 256)
+            package = fish_cache / f"{artifact}.rip"
+            package.write_bytes(payload)
+            os.utime(package, (artifact, artifact))
+        for phase in ("fish-cache-eviction", "fish-cache-reboot"):
+            subprocess.run([str(work / "test"), phase, str(fish_cache)], check=True, cwd=work)
+        decoration_cache = work / "decoration-cache"
+        decoration_cache.mkdir()
+        subprocess.run([str(work / "test"), "starter", str(decoration_cache)], check=True, cwd=work)
+        for artifact in range(301, 306):
+            cached_scene = decoration_cache / f"{artifact}.rip"
+            cached_scene.write_bytes(starter_assets[0].read_bytes())
+            os.utime(cached_scene, (artifact, artifact))
+        obj = bytearray(starter_assets[1].read_bytes())
+        count_offset = 8 + obj[6] * 2 + 3
+        for artifact in range(411, 417):
+            obj[count_offset] = 4 if artifact < 416 else 3
+            cached_object = decoration_cache / f"{artifact}.rip"
+            cached_object.write_bytes(obj)
+            os.utime(cached_object, (artifact, artifact))
+        for phase in ("decoration-cache-eviction", "decoration-cache-reboot"):
+            subprocess.run([str(work / "test"), phase, str(decoration_cache)], check=True, cwd=work)
         for phase in ("seed", "resume"):
             subprocess.run([str(work / "test"), phase, tmp], check=True, cwd=work)
         for name, phases in (
+            ("claim", ("starter-send", "starter-claim", "starter-fail-scene", "starter-complete",
+                       "starter-reopen", "starter-after-scene")),
+            ("already", ("starter-already",)),
+            ("ineligible", ("starter-ineligible",)),
             ("bounds", ("bounds",)),
             ("ack", ("ack",)),
+            ("feeding-motion", ("feeding-motion",)),
+            ("unlimited", ("unlimited-seed", "unlimited-resume")),
             ("retention", ("retention", "saved-retention")),
             ("policy", ("policy", "saved-policy")),
             ("migration", ("migrate",)),

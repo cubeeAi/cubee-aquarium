@@ -5,6 +5,7 @@
 #include "services/mqtt_protocol.h"
 #include "services/network_recovery.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -235,7 +236,7 @@ void publishFarmReport(uint64_t now, std::time_t stamp) {
 void publishReports(uint64_t now, bool hasStationIp) {
   const std::time_t stamp = std::time(nullptr);
   publishSceneReport(now, stamp);
-  publishFarmReport(now, stamp);
+  if (!reef::starterCommitPending()) publishFarmReport(now, stamp);
   if (!reports.versionSent && now >= reports.versionAt) {
     reports.versionSent = publishVersionReport(stamp);
     reports.versionAt = now + kReportRetryMs;
@@ -288,7 +289,7 @@ void acceptCommand(const std::string &payload) {
       reject(id, "BAD_PAYLOAD", "invalid farm operation");
       return;
     }
-    const auto code = reef::farm::admit(operation, !rebootDeadline);
+    const auto code = reef::farm::admit(operation, !rebootDeadline && !reef::starterBlocksFarmAdmission());
     if (code == "ACCEPTED") return;
     const bool success = code == "DONE";
     enqueue(ackTopic, makeAck(id, success, code.c_str(),
@@ -378,6 +379,7 @@ void requestConfig(unsigned currentSession) {
     sessionObserved = currentSession;
     reports = {};
     reef::farm::reportSessionStarted();
+    reef::starterSessionStarted();
     reports.statusAt = nowMs() + esp_random() % 60001;
     if (config.json.empty() || config.attempts >= 3) config = {};
     else config.next = 0; // 网络重连时继续原 getConfig 请求，不重新生成 reqId。
@@ -404,7 +406,8 @@ void requestConfig(unsigned currentSession) {
 // req/resp 共用一个主题，资源地址按类型及独立 reqId 匹配。
 void acceptResponse(const std::string &payload) {
   auto doc = mqtt_protocol::parse_object(payload);
-  if (doc && (reef::acceptLookup(doc.get()) || reef::farm::acceptResponse(doc.get()))) return;
+  if (doc && (reef::acceptLookup(doc.get()) || reef::acceptStarterResponse(doc.get(), nowMs()) ||
+              reef::farm::acceptResponse(doc.get()))) return;
   if (!doc || config.json.empty() || !mqtt_protocol::valid_envelope(doc.get()) ||
       field(doc.get(), "reqId") != config.id || field(doc.get(), "type") != "getConfig" ||
       field(doc.get(), "code") != "DONE" ||
@@ -422,7 +425,9 @@ void acceptResponse(const std::string &payload) {
       std::floor(interval->valuedouble) != interval->valuedouble) return;
   telemetryInterval = static_cast<unsigned>(interval->valuedouble);
   config.json.clear();
-  ESP_LOGI(kTag, "getConfig accepted; telemetry interval %u s", telemetryInterval);
+  const size_t suffixLength = std::min<size_t>(8, identity.device.size());
+  const auto *suffix = identity.device.c_str() + identity.device.size() - suffixLength;
+  ESP_LOGI(kTag, "getConfig accepted; telemetry interval %u s device_suffix=%s", telemetryInterval, suffix);
 }
 
 // MQTT SDK 回调只推进传输状态、订阅和有界收包。解析、NVS、重启由 worker 完成。
@@ -671,6 +676,12 @@ void reefMqttTick(bool hasStationIp) {
     else sceneAckAt = now + kReportRetryMs;
   }
   executeCommand();
+  // getConfig 验证设备身份，已安装资源和布局先进入遥测队列。机主绑定以 Core 判定为准。
+  if (!config.id.empty() && config.json.empty() && reports.scene.layout) {
+    const auto starter = reef::starterMessage(now, std::time(nullptr));
+    if (!starter.empty() && enqueue(reqTopic, starter) >= 0)
+      ESP_LOGI(kTag, "STARTER queued request=reportFishFarmChanges seq=1");
+  }
   publishReports(now, hasStationIp);
 }
 

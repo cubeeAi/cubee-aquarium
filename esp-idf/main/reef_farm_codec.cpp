@@ -165,6 +165,21 @@ bool readCommandStamp(const cJSON *envelope, uint64_t &stamp) {
   return true;
 }
 
+bool readStarterGrant(const cJSON *payload, const Ref &resource, StarterGrant &grant) {
+  StarterGrant next;
+  auto &batch = next.batch;
+  if (!readId(payload, "farmEpoch", next.epoch) ||
+      !readId(payload, "batchId", batch.id) ||
+      !readId(payload, "speciesId", batch.species) ||
+      !integer(get(payload, "quantity"), 1, 1, batch.count) ||
+      !readRules(get(payload, "rules"), batch.rules)) return false;
+  batch.resource = resource;
+  batch.mature = true;
+  batch.agedMs = batch.targetMs();
+  grant = std::move(next);
+  return true;
+}
+
 bool readOperation(const std::string &reqId, const cJSON *payload, Operation &op) {
   op = {};
   op.id = str(get(payload, "operationId"));
@@ -281,7 +296,8 @@ bool decode(const std::string &bytes, State &state) {
     item.resource = in.reference();
     item.rules = in.rules();
     item.agedMs = in.number(item.targetMs());
-    item.feeds = int(in.number(item.rules.maxFeeds));
+    // 次数只用于累计记录，允许读回超过历史规则上限的新存档。
+    item.feeds = int(in.number(INT32_MAX));
     item.mature = in.number(1);
     fish += item.count;
     if (!item.id || !item.species || !item.count || fish > kCapacity ||

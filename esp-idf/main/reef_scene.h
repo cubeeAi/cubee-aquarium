@@ -17,12 +17,18 @@ struct PlacedImage {
   Image image;
 };
 
-// Frame 在磁盘写入完成后一次性交给 LCD 线程。空背景像素表示复用固件内置背景。
+// 保留包内素材键，供显示层匹配原生朝向与游动配置。
+struct SceneFish {
+  Image image;
+  std::string key;
+};
+
+// Frame 持有完整 RIP1 画面，验证成功后一次性交给 LCD 线程。
 struct Frame {
   Palette palette;
   Image background;
   std::vector<PlacedImage> objects;
-  std::vector<Image> fish;
+  std::vector<SceneFish> fish;
 };
 
 // 成长鱼精灵用独立色表保存，随后合成到任意造景。场景切换不会释放正在显示的鱼。
@@ -43,6 +49,8 @@ struct ReportCursor {
 
 // prepare 在 NVS 初始化后、网络启动前调用。不可写时仍可显示出厂布局。
 void prepare();
+// 在鱼场恢复后、网络启动前迁移旧素材。后续下载由版本标记保留。
+void migrateStarterResources();
 std::shared_ptr<const Frame> frame();
 
 // MQTT 校验与排队由网络线程处理。存储、取址等待和 HTTPS 在单个场景任务内串行执行。
@@ -71,6 +79,13 @@ const char *probeFishResource(const Ref &resource);
 // 请求达到发送时间时返回同一个 reqId 的重试报文；只消费完全匹配的响应。
 std::string lookupMessage(uint64_t now);
 bool acceptLookup(cJSON *envelope);
+
+// MQTT worker 在订阅和身份校验完成后驱动开局成鱼请求。只认可匹配的 Core 业务成功回执。
+void starterSessionStarted();
+bool starterCommitPending();
+bool starterBlocksFarmAdmission();
+std::string starterMessage(uint64_t now, uint64_t stamp);
+bool acceptStarterResponse(cJSON *envelope, uint64_t now);
 
 // 根据游标合并应上报的布局和清单，首次连接同时附带资源加载能力。
 bool addReport(cJSON *root, const ReportCursor &sent, ReportCursor &current);

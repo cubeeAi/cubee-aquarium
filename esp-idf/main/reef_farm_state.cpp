@@ -23,7 +23,7 @@ uint64_t Batch::targetMs() const {
 }
 
 bool Batch::canFeed() const {
-  return !mature && feeds < rules.maxFeeds;
+  return !mature;
 }
 
 int Batch::growthAt(uint64_t extraMs) const {
@@ -32,8 +32,10 @@ int Batch::growthAt(uint64_t extraMs) const {
   return int((agedMs + std::min(target - agedMs, extraMs)) * 1000 / target);
 }
 
-int Batch::widthAt(uint64_t extraMs) const {
-  return rules.juvenileWidth + (rules.adultWidth - rules.juvenileWidth) * growthAt(extraMs) / 1000;
+int Batch::widthAt(uint64_t extraMs, int minJuvenile, int minAdult) const {
+  const int juvenile = std::max(rules.juvenileWidth, minJuvenile);
+  const int adult = std::max({rules.adultWidth, minAdult, juvenile});
+  return juvenile + (adult - juvenile) * growthAt(extraMs) / 1000;
 }
 
 const Result *State::find(const std::string &id) const {
@@ -150,7 +152,8 @@ const char *State::finish(const char *error) {
     for (auto &batch : batches) {
       if (!batch.canFeed()) continue;
       // quantity 是 Core 预留的鱼食成本。一次喂养为每个符合条件的批次计一次加速。
-      ++batch.feeds;
+      // 保留累计统计和磁盘字段。达到旧规则的次数也继续推进幼鱼成长。
+      if (batch.feeds < INT32_MAX) ++batch.feeds;
       advanceBatch(batch, uint64_t(batch.rules.boostSeconds) * 1000);
     }
   }

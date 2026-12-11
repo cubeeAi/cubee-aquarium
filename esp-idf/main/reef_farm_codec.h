@@ -13,6 +13,13 @@ inline constexpr size_t kMaxStateBytes = 20 * 1024;
 bool readOperation(const std::string &reqId, const cJSON *payload, Operation &op);
 bool readCommandStamp(const cJSON *envelope, uint64_t &stamp);
 
+// 首批资源来自固件随包产物，代次、批次和冻结规则由 Core 返回。
+struct StarterGrant {
+  uint64_t epoch = 0;
+  Batch batch;
+};
+bool readStarterGrant(const cJSON *payload, const Ref &resource, StarterGrant &grant);
+
 // 磁盘格式显式记录字段和长度，与编译器结构体填充无关。
 // 同一格式保存成长、接单、最终结果和完整的未确认变更。
 std::string encode(const State &state);

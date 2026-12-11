@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -14,18 +15,32 @@ struct VisibleBatch {
   std::shared_ptr<const FishSprite> sprite;
 };
 
+// 显示事件只随已提交的喂养发布。用实际获加速的批次驱动追食，包括此次喂到成熟的鱼。
+struct FeedVisual {
+  uint64_t id = 0, atMs = 0;
+  std::array<uint64_t, kCapacity> batches{};
+};
+
 struct Visual {
   uint64_t epoch = 0;
   uint64_t atMs = 0;
   std::vector<VisibleBatch> batches;
+  FeedVisual feeding;
 };
 
 // 在资源文件系统挂载后恢复，tick 在关闭无线电时也会定时调用。
 void prepare();
+// 启动迁移读取此状态，鱼场快照读取失败时保留可能在用的素材。
+bool storageReady();
+// 造景任务回收鱼包前固定在缸与待投放引用。存档不可读时返回 false。
+bool protectFishPackages(std::vector<std::string> &pinned);
 void tick(uint64_t now);
 void clockSynchronized();
 
 std::shared_ptr<const Visual> visual();
+
+// 按 Core 授权落盘首批成鱼和已确认的 seq=1。旧代次或已推进的代次保持原进度。
+bool registerStarter(const StarterGrant &grant);
 
 // 在 ACK 入队之前持久化接单意图。重复命令只返回已有结果或接单状态。
 std::string admit(const Operation &op, bool acceptingNew = true);

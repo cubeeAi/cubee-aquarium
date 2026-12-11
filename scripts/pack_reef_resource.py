@@ -8,11 +8,15 @@ import struct
 
 from PIL import Image
 
-from generate_coral_scene import rgb565
-
 
 KINDS = {"scene": (1, 1), "object": (2, 16), "fish": (3, 6)}
 MAX_BYTES = 24 * 1024
+
+
+def rgb565(pixel):
+    """将 RGB888 色值转换为固件使用的 RGB565 颜色。"""
+    r, g, b = pixel
+    return ((r & 248) << 8) | ((g & 252) << 3) | (b >> 3)
 
 
 def load_assets(kind, entries):

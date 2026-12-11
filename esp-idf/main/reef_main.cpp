@@ -14,23 +14,23 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
-#include "reef_coral.h"
 #include "reef_farm.h"
+#include "reef_feeding.h"
 #include "reef_http.h"
 #include "reef_lcd.h"
 #include "reef_network.h"
 #include "reef_scene.h"
 
 namespace {
-using namespace reef_coral;
 ReefLcd canvas;
+reef::FeedingAnimation feedingAnimation;
 std::shared_ptr<const reef::Frame> renderedFrame;
 std::shared_ptr<const reef::farm::Visual> renderedFarm;
 reef::Palette farmPalette;
-std::vector<std::vector<uint8_t>> farmPixels;
-static_assert(W == kBackgroundSide * 2 && H == kBackgroundSide * 2);
-constexpr int kMinDepth = 24;
-constexpr int kCruiseDepth = 194;
+static_assert(W == reef::kBackgroundSide * 2 && H == reef::kBackgroundSide * 2);
+// 240×240 的实体屏通过棱镜观看，给游鱼保留足够的显示尺寸。
+constexpr int kJuvenileDisplayWidth = 28;
+constexpr int kAdultDisplayWidth = 56;
 
 uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
@@ -39,32 +39,27 @@ int randomBetween(int low, int high) {
   return low + esp_random() % static_cast<uint32_t>(high - low);
 }
 
-struct Swimmer {
-  float x, y, speed;
-  int direction;
-  float vx = 0, vy = 0, ty = 0;
-  uint32_t nextTurn = 0, nextBubble = 0;
+// 游动轨迹使用屏幕中心点，背景切换和成长检查点复用鱼位。
+std::array<reef::FishMotion, reef::kFish> sceneFish{};
+std::array<uint32_t, reef::kFish> fishBubbles{};
+struct FarmFish {
+  uint64_t batch = 0;
+  unsigned index = 0;
+  size_t entry = 0;
+  reef::FishMotion motion;
 };
+std::array<FarmFish, reef::kFish> farmFish{};
 
-// 位置取鱼图左边和中心高度。数组顺序与珊瑚素材包中的六张鱼图一致。
-Swimmer swimmers[kCount] = {
-    {17, 54, 18, 1}, {93, 48, 15, -1}, {173, 62, 16, -1},
-    {34, 115, 17, 1}, {110, 146, 13, -1}, {185, 165, 15, 1},
+// 展示鱼借用布局的中间帧。养成鱼使用已经映射到当前背景色表的中间帧。
+struct CachedFish {
+  reef::FishProfile profile;
+  const uint8_t *neutral = nullptr;
+  reef::FishPixels remapped;
+  reef::FishFrames frames;
 };
-
-struct Bounds { float left, right, top, bottom; };
-
-Bounds swimBounds(float x, float y) {
-  // 32 像素精灵外加上下 2 像素的摆动空间。
-  return {x, x + kSpriteExtent, y - 18, y + 18};
-}
-
-bool bodiesOverlap(Bounds a, Bounds b) {
-  if (a.right < 0 || a.left >= W || b.right < 0 || b.left >= W) return false;
-  constexpr int gap = 5;
-  return a.left < b.right + gap && a.right + gap > b.left &&
-         a.top < b.bottom + gap && a.bottom + gap > b.top;
-}
+std::array<CachedFish, reef::kFish> fishCache{};
+std::array<size_t, reef::kFish> fishArtSlots{};
+float swimClock = 0;
 
 #include "reef_local_controls.h"
 
@@ -75,53 +70,7 @@ struct Bubble {
 Bubble bubbles[16];
 uint32_t lastFrame = 0, lastLog = 0, frames = 0;
 
-bool canMove(size_t i, size_t count, float x, float y) {
-  const Bounds body = swimBounds(x, y);
-  for (size_t j = 0; j < count; ++j) {
-    if (j != i && bodiesOverlap(body, swimBounds(swimmers[j].x, swimmers[j].y)))
-      return false;
-  }
-  return true;
-}
-
-/** 按当前布局的鱼数执行本地巡游和避让，画面边缘用于循环进出。 */
-void updateSwimmers(size_t count, float dt, uint32_t now) {
-  float desiredY[kCount]{};
-  for (size_t i = 0; i < count; ++i) {
-    auto &fish = swimmers[i];
-    if (!fish.nextTurn || static_cast<int32_t>(now - fish.nextTurn) >= 0) {
-      if (fish.nextTurn && fish.x > 8 && fish.x + kSpriteExtent < W - 8 && randomBetween(0, 3) == 0)
-        fish.direction = -fish.direction;
-      fish.vx = fish.speed * (0.85f + randomBetween(0, 31) / 100.f);
-      fish.ty = randomBetween(kMinDepth, kCruiseDepth + 1);
-      fish.nextTurn = now + randomBetween(4500, 10000);
-    }
-    desiredY[i] = fmaxf(-8, fminf(8, (fish.ty - fish.y) * .35f));
-  }
-  for (size_t i = 0; i < count; ++i) for (size_t j = i + 1; j < count; ++j) {
-    const auto &a = swimmers[i], &b = swimmers[j];
-    const float distance = b.y - a.y;
-    if (fabsf(a.x - b.x) < kSpriteExtent + 42 && fabsf(distance) < 45) {
-      const float push = (45 - fabsf(distance)) * (distance >= 0 ? .5f : -.5f);
-      desiredY[i] -= push;
-      desiredY[j] += push;
-    }
-  }
-  for (size_t i = 0; i < count; ++i) {
-    auto &fish = swimmers[i];
-    fish.vy += (fmaxf(-14, fminf(14, desiredY[i])) - fish.vy) * (1 - expf(-dt * 2));
-    const float targetY = fmaxf(kMinDepth, fminf(fmaxf(kCruiseDepth, fish.y), fish.y + fish.vy * dt));
-    if (canMove(i, count, fish.x, targetY)) fish.y = targetY;
-    else fish.vy = 0;
-
-    float targetX = fish.x + fish.direction * fish.vx * dt;
-    if (fish.direction > 0 && targetX > W + 6) targetX = -kSpriteExtent - 6;
-    if (fish.direction < 0 && targetX < -kSpriteExtent - 6) targetX = W + 6;
-    if (canMove(i, count, targetX, fish.y)) fish.x = targetX;
-  }
-}
-
-/** 初始化屏幕和存档，给本地巡游鱼错开初次冒泡时间。 */
+/** 初始化屏幕和存档，并把开局展示鱼分散在不同起点及水层。 */
 void setupScene() {
   canvas.init();
   lastFrame = nowMs();
@@ -129,10 +78,19 @@ void setupScene() {
     bubbles[i] = {float(randomBetween(10, W - 10)), float(randomBetween(18, H - 15)),
                   float(randomBetween(9, 18)), float(i), true};
   }
-  for (int i = 0; i < kCount; ++i) swimmers[i].nextBubble = lastFrame + 1000 + 700 * i;
+  constexpr float starts[][3] = {
+      {45, 54, 18}, {121, 48, 15}, {195, 62, 16},
+      {53, 135, 17}, {132, 153, 13}, {208, 166, 15},
+  };
+  for (size_t i = 0; i < sceneFish.size(); ++i) {
+    const auto facing = i % 3 == 0 || i == 5 ? reef::Facing::Right : reef::Facing::Left;
+    sceneFish[i].start(starts[i][0], starts[i][1], starts[i][2], i * .97f, facing);
+    fishBubbles[i] = lastFrame + 1000 + 700 * i;
+  }
   setupLocalControls();
   reef::prepare();
   reef::farm::prepare();
+  reef::migrateStarterResources();
 }
 
 void drawBubbles(float dt, float seconds) {
@@ -149,99 +107,221 @@ void drawBubbles(float dt, float seconds) {
   }
 }
 
-/** 精灵已在场景任务中量化到同一色表，绘制线程只按整数倍放大和镜像。 */
-void drawFish(const reef::Frame &frame, uint32_t now, float seconds) {
-  for (size_t i = 0; i < frame.fish.size(); ++i) {
-    auto &fish = swimmers[i];
-    const float y = fish.y + sinf(seconds * .88f + i * 1.1f) * 2;
-    const auto &image = frame.fish[i];
-    canvas.drawIndexed2x(image.pixels.data(), int(fish.x), int(y) - kSpriteExtent / 2,
-                         image.width, image.height, fish.direction < 0);
-    if (static_cast<int32_t>(now - fish.nextBubble) < 0) continue;
-    fish.nextBubble = now + randomBetween(3500, 6000);
-    const float mouth = fish.x + (fish.direction > 0 ? kSpriteExtent - 3 : 3);
-    if (mouth < 4 || mouth >= W - 4) continue;
+// 养成快照的时间、喂养和成长规则可以变化，仍共用同一精灵及色表。
+bool sameFarmArt(const reef::farm::Visual *before, const reef::farm::Visual *after) {
+  if (before == after) return true;
+  if (!before || !after || before->batches.size() != after->batches.size()) return false;
+  for (size_t i = 0; i < before->batches.size(); ++i) {
+    const auto &a = before->batches[i], &b = after->batches[i];
+    if (a.sprite != b.sprite || a.batch.resource.key != b.batch.resource.key) return false;
+  }
+  return true;
+}
+
+// 仅在切换布局或所用素材时准备原图索引。构建期间旧场景快照仍持有借给缓存的像素。
+void prepareFishArt(const reef::Frame &frame, const reef::farm::Visual *farm) {
+  struct Source {
+    const uint8_t *neutral = nullptr;
+    reef::FishProfile profile;
+    reef::FishPixels mapped;
+  };
+  std::array<Source, reef::kFish> sources{};
+  const size_t count = farm ? farm->batches.size() : frame.fish.size();
+  if (farm) {
+    farmPalette = frame.palette;
+    for (size_t i = 0; i < count; ++i) {
+      const auto &entry = farm->batches[i];
+      if (!entry.sprite) continue;
+      const auto &sprite = *entry.sprite;
+      auto &source = sources[i];
+      source.profile = reef::fishProfile(entry.batch.resource.key);
+      // 背景和摆件保留已有色号，鱼的透明索引始终映射为 0。
+      uint8_t map[256]{};
+      for (int j = 1; j < sprite.palette.colors; ++j) {
+        const uint16_t color = sprite.palette.bytes[j * 2] | (sprite.palette.bytes[j * 2 + 1] << 8);
+        map[j] = farmPalette.map(color);
+      }
+      const auto *pixels = sprite.image.data();
+      for (size_t j = 0; j < source.mapped.size(); ++j) source.mapped[j] = map[pixels[j]];
+      source.neutral = source.mapped.data();
+    }
+  } else {
+    for (size_t i = 0; i < count; ++i) {
+      sources[i].neutral = frame.fish[i].image.data();
+      sources[i].profile = reef::fishProfile(frame.fish[i].key);
+    }
+  }
+
+  const auto matching = [](const Source &source) {
+    return std::find_if(fishCache.begin(), fishCache.end(), [&](const CachedFish &art) {
+      return art.neutral && art.profile == source.profile &&
+             std::equal(art.neutral, art.neutral + reef::FishPixels{}.size(), source.neutral);
+    });
+  };
+  std::array<bool, reef::kFish> used{};
+  fishArtSlots.fill(fishCache.size());
+  // 先保留仍在显示的帧，再重用空槽。重复素材及色号未变的鱼继续共享尾帧。
+  for (size_t i = 0; i < count; ++i) {
+    if (!sources[i].neutral) continue;
+    const auto found = matching(sources[i]);
+    if (found == fishCache.end()) continue;
+    fishArtSlots[i] = found - fishCache.begin();
+    used[fishArtSlots[i]] = true;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    const auto &source = sources[i];
+    if (!source.neutral) continue;
+    size_t slot = fishArtSlots[i];
+    if (slot == fishCache.size()) {
+      const auto found = matching(source);
+      if (found == fishCache.end()) {
+        slot = std::find(used.begin(), used.end(), false) - used.begin();
+        fishCache[slot].profile = source.profile;
+        fishCache[slot].frames.prepare(source.neutral, source.profile);
+      } else {
+        slot = found - fishCache.begin();
+      }
+      fishArtSlots[i] = slot;
+      used[slot] = true;
+    }
+    auto &art = fishCache[slot];
+    if (farm) art.remapped = source.mapped;
+    art.neutral = farm ? art.remapped.data() : source.neutral;
+  }
+  for (size_t i = 0; i < used.size(); ++i) {
+    if (!used[i]) {
+      fishCache[i].neutral = nullptr;
+      fishCache[i].frames = {};
+    }
+  }
+}
+
+// 批次内的个体序号稳定。只给新投放、重新绑定或刚恢复可见素材的鱼分配出生位置。
+void syncFarmFish(const reef::farm::Visual *farm) {
+  std::array<FarmFish, reef::kFish> next{};
+  if (farm) {
+    size_t count = 0;
+    const bool sameEpoch = renderedFarm && renderedFarm->epoch == farm->epoch;
+    for (size_t entry = 0; entry < farm->batches.size(); ++entry) {
+      const auto &visible = farm->batches[entry];
+      if (!visible.sprite) continue;
+      for (unsigned i = 0; i < unsigned(visible.batch.count); ++i) {
+        auto &fish = next[count++];
+        fish.batch = visible.batch.id;
+        fish.index = i;
+        fish.entry = entry;
+        const auto prior = std::find_if(farmFish.begin(), farmFish.end(), [&](const FarmFish &other) {
+          return other.batch == fish.batch && other.index == i;
+        });
+        if (sameEpoch && prior != farmFish.end()) {
+          fish.motion = prior->motion;
+          continue;
+        }
+        const uint32_t seed = uint32_t(fish.batch ^ (fish.batch >> 32)) * 2654435761U +
+                              i * 2246822519U;
+        fish.motion.start(36 + (seed >> 8) % 169, 41 + (seed >> 16) % 146, 12 + seed % 10,
+                          (seed % 60) * .1f, seed & 1 ? reef::Facing::Left : reef::Facing::Right);
+      }
+    }
+  }
+  farmFish = next;
+}
+
+// 位置、压窄掉头和镜像共用同一朝向。屏幕高度继续由现有成长尺寸决定。
+void drawSwimmer(const CachedFish &art, const reef::FishMotion &motion, int width) {
+  const int drawWidth = motion.drawWidth(art.profile, width);
+  canvas.drawScaled(art.frames.pixels(art.neutral, motion.tailPhase()), reef::kSpriteSide, reef::kSpriteSide,
+                    int(motion.x) - drawWidth / 2, int(motion.y) - width / 2, drawWidth, width,
+                    reef::mirrorFish(art.profile, motion.facing));
+}
+
+// 展示鱼接近时沿水层轻微避让。实体屏内掉头，避免离屏后从另一侧突然出现。
+void drawFish(size_t count, uint32_t now, float dt) {
+  float depthBias[reef::kFish]{};
+  for (size_t i = 0; i < count; ++i) for (size_t j = i + 1; j < count; ++j) {
+    const auto &a = sceneFish[i], &b = sceneFish[j];
+    const float distance = b.y - a.y;
+    if (fabsf(a.x - b.x) < kAdultDisplayWidth + 28 && fabsf(distance) < kAdultDisplayWidth) {
+      const float push = (kAdultDisplayWidth - fabsf(distance)) * (distance >= 0 ? .45f : -.45f);
+      depthBias[i] -= push;
+      depthBias[j] += push;
+    }
+  }
+  for (size_t i = 0; i < count; ++i) {
+    auto &motion = sceneFish[i];
+    const auto &art = fishCache[fishArtSlots[i]];
+    motion.advance(art.profile, kAdultDisplayWidth, swimClock, dt, nullptr, depthBias[i]);
+    drawSwimmer(art, motion, kAdultDisplayWidth);
+    if (static_cast<int32_t>(now - fishBubbles[i]) < 0) continue;
+    fishBubbles[i] = now + randomBetween(3500, 6000);
+    float mouth = motion.x;
+    if (art.profile.native != reef::Facing::Unknown)
+      mouth += motion.drawWidth(art.profile, kAdultDisplayWidth) * .29f * static_cast<int>(motion.facing);
     for (auto &bubble : bubbles) if (!bubble.ambient && bubble.y < -4) {
-      bubble = {mouth, y, float(randomBetween(15, 23)), float(i), false};
+      bubble = {mouth, motion.y, float(randomBetween(15, 23)), float(i), false};
       break;
     }
   }
 }
 
-// 只有布局、批次或成长基线变更时才重映射颜色。活动鱼的原始精灵不属于造景。
-void updateFarmPalette(const reef::Frame &frame) {
-  farmPalette = frame.palette;
-  farmPixels.clear();
-  if (!renderedFarm) return;
-  for (const auto &entry : renderedFarm->batches) {
-    auto &pixels = farmPixels.emplace_back();
-    if (!entry.sprite) continue;
-    const auto &source = *entry.sprite;
-    uint8_t map[256]{};
-    for (int i = 1; i < source.palette.colors; ++i) {
-      const uint16_t color = source.palette.bytes[i * 2] | (source.palette.bytes[i * 2 + 1] << 8);
-      map[i] = farmPalette.map(color);
-    }
-    pixels.reserve(source.image.pixels.size());
-    for (uint8_t index : source.image.pixels) pixels.push_back(map[index]);
-  }
-}
-
-// 位置由批次和个体序号决定。同一种鱼在不同时间投放拥有各自的动画和成长宽度。
-void drawFarmFish(uint64_t now) {
+// 喂食只消费已提交的视觉事件，成熟和捞鱼仍由鱼场状态决定。
+void drawFarmFish(uint64_t now, float dt) {
+  const auto &feeding = renderedFarm->feeding;
   const uint64_t elapsed = now > renderedFarm->atMs ? now - renderedFarm->atMs : 0;
-  for (size_t i = 0; i < renderedFarm->batches.size(); ++i) {
-    const auto &entry = renderedFarm->batches[i];
-    if (farmPixels[i].empty()) continue;
-    const auto &image = entry.sprite->image;
-    const int width = entry.batch.widthAt(elapsed);
-    const int height = std::max(1, width * image.height / image.width);
-    for (int j = 0; j < entry.batch.count; ++j) {
-      const uint32_t seed = uint32_t(entry.batch.id ^ (entry.batch.id >> 32)) * 2654435761U +
-                            uint32_t(j) * 2246822519U;
-      const unsigned speed = 10 + seed % 11;
-      const int adultWidth = entry.batch.rules.adultWidth;
-      const int span = W + adultWidth + 12;
-      const unsigned swim = ((now / 20 * speed / 50) + ((seed >> 8) % span)) % span;
-      const bool flip = seed & 1;
-      const int x = flip ? W + 6 - int(swim) : int(swim) - adultWidth - 6;
-      const float phase = float(now % 14000) / 14000 * 6.2831853f + float(seed % 63) / 10;
-      const int y = 30 + int((seed >> 16) % 158) + int(sinf(phase) * 8) - height / 2;
-      canvas.drawScaled(farmPixels[i].data(), image.width, image.height, x, y, width, height, flip);
-    }
+  std::array<reef::FeedingFish, reef::kFish> candidates{};
+  for (size_t i = 0; i < farmFish.size() && farmFish[i].batch; ++i) {
+    const auto &fish = farmFish[i];
+    if (std::find(feeding.batches.begin(), feeding.batches.end(), fish.batch) != feeding.batches.end())
+      candidates[i] = {fish.batch, fish.index, fish.motion.x, fish.motion.y};
+  }
+  feedingAnimation.update(renderedFarm->epoch, feeding.id, feeding.atMs, now, candidates);
+
+  for (auto &fish : farmFish) {
+    if (!fish.batch) break;
+    const auto &batch = renderedFarm->batches[fish.entry].batch;
+    const auto &art = fishCache[fishArtSlots[fish.entry]];
+    const int width = batch.widthAt(elapsed, kJuvenileDisplayWidth, kAdultDisplayWidth);
+    auto *food = feedingAnimation.target(fish.batch, fish.index, fish.motion);
+    fish.motion.advance(art.profile, width, swimClock, dt, food);
+    drawSwimmer(art, fish.motion, width);
+  }
+  // 颗粒与气泡使用不同颜色，棱镜屏上仍能区分。
+  for (const auto &pellet : feedingAnimation.pellets()) {
+    if (!pellet.visible || pellet.y <= 0) continue;
+    const int x = int(pellet.x), y = int(pellet.y);
+    canvas.drawCircle(x, y, 1, 0xfde9);
+    canvas.drawPixel(x, y, 0xfde9);
   }
 }
 
-void renderFrame(uint32_t now) {
-  const float dt = fminf((now - lastFrame) / 1000.f, .25f);
+void renderFrame(uint32_t now, uint64_t monotonic) {
+  const float dt = fminf((now - lastFrame) / 1000.f, .15f);
   const float seconds = now / 1000.f;
   lastFrame = now;
+  // 两种巡游正弦均在此周期完整回环，长时间运行仍保留帧间精度。
+  constexpr float cycle = 125.663706f;
+  swimClock += dt;
+  if (swimClock >= cycle) swimClock -= cycle;
+
   const auto frame = reef::frame();
   if (!frame) {
     canvas.fillScreen(BLACK);
     return;
   }
   const auto farm = reef::farm::visual();
-  if (frame != renderedFrame || farm != renderedFarm) {
-    // 两个快照各自提交；安装失败时旧造景和已养成的鱼仍在原画面。
-    renderedFrame = frame;
-    renderedFarm = farm;
-    updateFarmPalette(*frame);
-  }
-  const auto *background = frame->background.pixels.empty()
-      ? coralStart + kBackgroundOffset : frame->background.pixels.data();
-  const auto &palette = renderedFarm ? farmPalette : frame->palette;
-  canvas.beginIndexed2x(palette.bytes, background, palette.colors);
+  if (frame != renderedFrame || !sameFarmArt(renderedFarm.get(), farm.get()))
+    prepareFishArt(*frame, farm.get());
+  if (farm != renderedFarm) syncFarmFish(farm.get());
+  renderedFrame = frame;
+  renderedFarm = farm;
+  const auto &palette = farm ? farmPalette : frame->palette;
+  canvas.beginIndexed2x(palette.bytes, frame->background.data(), palette.colors);
   for (const auto &prop : frame->objects)
     canvas.drawIndexed2x(prop.image.pixels.data(), prop.x, prop.y,
                          prop.image.width, prop.image.height, false);
   drawBubbles(dt, seconds);
-  if (renderedFarm) {
-    drawFarmFish(esp_timer_get_time() / 1000);
-  } else {
-    updateSwimmers(frame->fish.size(), dt, now);
-    drawFish(*frame, now, seconds);
-  }
+  if (farm) drawFarmFish(monotonic, dt);
+  else drawFish(frame->fish.size(), now, dt);
 }
 }  // namespace
 
@@ -249,6 +329,7 @@ extern "C" void app_main() {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   std::printf("REEF_CORAL ESP-IDF boot\n");
   setupScene();
+  unsigned windowFrames = 0, renderUs = 0, spiUs = 0, peakRenderUs = 0, peakSpiUs = 0;
   for (;;) {
     tickLocalControls(nowMs());
     const uint64_t monotonic = esp_timer_get_time() / 1000;
@@ -259,13 +340,26 @@ extern "C" void app_main() {
     }
     // 成长独立于 Wi-Fi 任务，绘制读取场景与鱼群各自发布的快照。
     reef::farm::tick(monotonic);
-    renderFrame(now);
+    // 同一窗口统计合成与 LCD/SPI 刷屏，便于用串口比较 0、1、6 条在缸鱼。
+    const int64_t drawAt = esp_timer_get_time();
+    renderFrame(now, monotonic);
+    const int64_t pushAt = esp_timer_get_time();
     canvas.push();
+    const unsigned drawElapsed = pushAt - drawAt, pushElapsed = esp_timer_get_time() - pushAt;
+    renderUs += drawElapsed;
+    spiUs += pushElapsed;
+    peakRenderUs = std::max(peakRenderUs, drawElapsed);
+    peakSpiUs = std::max(peakSpiUs, pushElapsed);
+    ++windowFrames;
     ++frames;
     if (now - lastLog > 5000) {
       lastLog = now;
-      std::printf("REEF_CORAL alive frames=%lu uptime=%lu freeheap=%lu\n",
-                  (unsigned long)frames, (unsigned long)now, (unsigned long)esp_get_free_heap_size());
+      std::printf("REEF_CORAL alive frames=%lu uptime=%lu freeheap=%lu minheap=%lu "
+                  "render_us=%u render_peak_us=%u spi_us=%u spi_peak_us=%u\n",
+                  (unsigned long)frames, (unsigned long)now, (unsigned long)esp_get_free_heap_size(),
+                  (unsigned long)esp_get_minimum_free_heap_size(), renderUs / windowFrames, peakRenderUs,
+                  spiUs / windowFrames, peakSpiUs);
+      windowFrames = renderUs = spiUs = peakRenderUs = peakSpiUs = 0;
     }
   }
 }

@@ -18,6 +18,20 @@ static_assert(H % kRows == 0);
 DMA_ATTR uint8_t strip[W * kRows * 2];
 SemaphoreHandle_t completed = nullptr;
 
+// BLK 接 3.3 V，棱镜在白天的可见度通过抬升 LCD 中间色阶改善，黑底和高光端点保持固定。
+constexpr int liftChannel(int value, int limit) {
+  return value + (value * (limit - value) + limit) / (2 * limit);
+}
+
+constexpr uint16_t daylightColor(uint16_t rgb) {
+  return uint16_t((liftChannel(rgb >> 11, 31) << 11) |
+                  (liftChannel((rgb >> 5) & 63, 63) << 5) |
+                  liftChannel(rgb & 31, 31));
+}
+
+static_assert(daylightColor(0) == 0 && daylightColor(0xffff) == 0xffff);
+static_assert(daylightColor(0x8410) > 0x8410);
+
 /** DMA 中断只通知绘制任务，像素缓冲在信号到达前保持不变。 */
 bool colorDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *arg) {
   BaseType_t woken = pdFALSE;
@@ -132,10 +146,13 @@ void ReefLcd::drawScaled(const uint8_t *sprite, int sw, int sh, int x, int y,
 }
 
 void ReefLcd::push() {
+  // 每帧只调整最多 256 个色值。原色表继续供颜色映射使用，每像素和 SPI 发送仍走原索引路径。
+  uint16_t outputPalette[256]{};
+  for (int i = 0; i < colors_; ++i) outputPalette[i] = daylightColor(palette_[i]);
   // 一条 DMA 输出结束后才复用 RGB565 转换缓冲，传输超时会报告失败。
   for (int y = 0; y < H; y += kRows) {
     for (int i = 0; i < W * kRows; ++i) {
-      const uint16_t c = palette_[pixels_[y * W + i]];
+      const uint16_t c = outputPalette[pixels_[y * W + i]];
       strip[2 * i] = static_cast<uint8_t>(c >> 8);
       strip[2 * i + 1] = static_cast<uint8_t>(c);
     }

@@ -25,9 +25,9 @@ class ReefLcd {
   void drawScaled(const uint8_t *sprite, int sw, int sh, int x, int y,
                   int width, int height, bool flip);
   void drawCircle(int x, int y, int radius, uint16_t color);
+  void drawPixel(int x, int y, uint16_t color);
 
  private:
-  void drawPixel(int x, int y, uint16_t color);
   uint8_t colorIndex(uint16_t color);
   esp_lcd_panel_handle_t panel_ = nullptr;
   uint8_t pixels_[W * H] = {};

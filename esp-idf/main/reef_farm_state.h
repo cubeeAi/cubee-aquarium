@@ -25,7 +25,7 @@ struct Rules {
   int capacity = 0;
   int growSeconds = 0;
   int boostSeconds = 0;
-  int maxFeeds = 0;
+  int maxFeeds = 0;  // 保留旧物模型和冻结规则字段，设备按幼鱼状态决定能否喂养。
   int juvenileWidth = 0;
   int adultWidth = 0;
 };
@@ -56,7 +56,8 @@ struct Batch {
 
   uint64_t targetMs() const;
   bool canFeed() const;
-  int widthAt(uint64_t extraMs) const;
+  // 只为 LCD 计算当前宽度。可提高两阶段的显示下限，不修改批次冻结的规则或成长量。
+  int widthAt(uint64_t extraMs, int minJuvenile = 0, int minAdult = 0) const;
   int growthAt(uint64_t extraMs) const;
 };
 

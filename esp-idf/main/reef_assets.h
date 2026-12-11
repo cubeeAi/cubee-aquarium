@@ -20,14 +20,17 @@ inline constexpr int kStoredFish = 12;
 inline constexpr int kDecodedBytes = 32 * 1024;
 inline constexpr int kWidth = 240;
 inline constexpr int kHeight = 240;
-inline constexpr char kDefaultScene[] = "default-reef";
-inline constexpr char kDefaultObject[] = "reef-grass";
-inline constexpr const char *kDefaultFish[kFish] = {
-    "clownfish", "yellow-tang", "blue-tang", "green-chromis", "boxfish", "butterflyfish"};
+inline constexpr int kBackgroundSide = 120;
+inline constexpr int kSpriteSide = 16;
 
 enum class Kind : uint8_t { Scene = 1, Object, Fish };
 
-// artifact 为空时 key 指向固件内置素材，否则 key 是已发布包内的素材键。
+// 按包的类别读取库存上限，启动扫描和运行时回收使用同一规则。
+constexpr int storedLimit(Kind kind) {
+  return kind == Kind::Scene ? kStoredScenes : kind == Kind::Object ? kStoredObjects : kStoredFish;
+}
+
+// 已发布素材以产物 ID 和包内键标识。保留空产物 ID 以解析旧版存档的 builtinKey。
 struct Ref {
   std::string artifact, key;
 
@@ -47,6 +50,10 @@ struct Item {
 struct Image {
   uint8_t width = 0, height = 0;
   std::vector<uint8_t> pixels;
+  // 随固件闪存映射的背景可以直接绘制，指针在固件生命周期内有效。
+  const uint8_t *flashPixels = nullptr;
+
+  const uint8_t *data() const { return flashPixels ? flashPixels : pixels.data(); }
 };
 
 struct Palette {
@@ -61,14 +68,11 @@ struct Palette {
 bool validArtifact(const std::string &value);
 bool validKey(const std::string &value, size_t maxLength = 80);
 
-// 返回内置清单。默认造景和六张鱼图来自固件内已有的 CRF1 素材。
-std::vector<Item> builtins();
-
 // 检查整包入库后的各类库存数量。重复摆件和鱼苗按 count 累计。
 bool fitsInventory(const std::vector<Item> &saved, const std::vector<Item> &incoming);
 
-// 验证资源包，返回清单或加载指定素材。每次只保留一个包的一张索引图在内存里。
+// 校验资源包并读取清单或指定素材。flashBytes 若非空，须指向只读流起点及同一份常驻字节。
 bool inspectPackage(FILE *file, const std::string &artifact, std::vector<Item> *items,
-                    Kind kind, const std::string &key, Palette *palette, Image *image);
-bool loadBuiltin(Kind kind, const std::string &key, Palette &palette, Image &image);
+                    Kind kind, const std::string &key, Palette *palette, Image *image,
+                    const uint8_t *flashBytes = nullptr);
 }  // namespace reef
