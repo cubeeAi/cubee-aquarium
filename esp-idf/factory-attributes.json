@@ -1,0 +1,132 @@
+{
+  "resourceCapabilities": {
+    "profileCode": "REEF_RGB565_V1",
+    "loaderVersion": 1
+  },
+  "localResources": {
+    "scenes": [
+      {
+        "artifactId": "389865092008640512",
+        "assetKey": "reef-v2-blue-hole"
+      }
+    ],
+    "objects": [
+      {
+        "artifactId": "389868554788274177",
+        "assetKey": "reef-v2-coral-hideout",
+        "count": 1
+      },
+      {
+        "artifactId": "389867866700120065",
+        "assetKey": "reef-v2-scallop-shell",
+        "count": 1
+      }
+    ],
+    "fish": [
+      {
+        "artifactId": "389854622027612160",
+        "assetKey": "reef-v2-clownfish",
+        "count": 1
+      },
+      {
+        "artifactId": "389854699018256384",
+        "assetKey": "reef-v2-blue-tang-fish",
+        "count": 1
+      },
+      {
+        "artifactId": "389854691695001601",
+        "assetKey": "reef-v2-yellow-seahorse",
+        "count": 1
+      },
+      {
+        "artifactId": "389854693649547264",
+        "assetKey": "reef-v2-yellow-tang",
+        "count": 1
+      },
+      {
+        "artifactId": "389854836142637057",
+        "assetKey": "reef-v2-nachat-royalgramma",
+        "count": 1
+      },
+      {
+        "artifactId": "389861512543469569",
+        "assetKey": "reef-v2-spotted-eagle-ray",
+        "count": 1
+      }
+    ]
+  },
+  "sceneLayout": {
+    "layoutEpoch": "<layoutEpoch>",
+    "layoutRevision": 1,
+    "composition": {
+      "scene": {
+        "artifactId": "389865092008640512",
+        "assetKey": "reef-v2-blue-hole"
+      },
+      "objects": [
+        {
+          "instanceId": "factory-coral-cave",
+          "resource": {
+            "artifactId": "389868554788274177",
+            "assetKey": "reef-v2-coral-hideout"
+          },
+          "x": 135,
+          "y": 177
+        },
+        {
+          "instanceId": "factory-shell",
+          "resource": {
+            "artifactId": "389867866700120065",
+            "assetKey": "reef-v2-scallop-shell"
+          },
+          "x": 118,
+          "y": 207
+        }
+      ],
+      "fish": [
+        {
+          "resource": {
+            "artifactId": "389854622027612160",
+            "assetKey": "reef-v2-clownfish"
+          },
+          "count": 1
+        },
+        {
+          "resource": {
+            "artifactId": "389854699018256384",
+            "assetKey": "reef-v2-blue-tang-fish"
+          },
+          "count": 1
+        },
+        {
+          "resource": {
+            "artifactId": "389854691695001601",
+            "assetKey": "reef-v2-yellow-seahorse"
+          },
+          "count": 1
+        },
+        {
+          "resource": {
+            "artifactId": "389854693649547264",
+            "assetKey": "reef-v2-yellow-tang"
+          },
+          "count": 1
+        },
+        {
+          "resource": {
+            "artifactId": "389854836142637057",
+            "assetKey": "reef-v2-nachat-royalgramma"
+          },
+          "count": 1
+        },
+        {
+          "resource": {
+            "artifactId": "389861512543469569",
+            "assetKey": "reef-v2-spotted-eagle-ray"
+          },
+          "count": 1
+        }
+      ]
+    }
+  }
+}

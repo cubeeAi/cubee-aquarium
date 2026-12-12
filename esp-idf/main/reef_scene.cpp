@@ -35,7 +35,7 @@ namespace reef {
 namespace {
 using mqtt_protocol::Json;
 constexpr char kTag[] = "reef_scene", kPath[] = "/reef", kPart[] = "spiffs";
-constexpr char kStorage[] = "reef_scene", kStateKey[] = "layout_v1";
+constexpr char kStorage[] = "reef_scene", kStateKey[] = "layout_rgb1";
 constexpr char kTemp[] = "/reef/.incoming";
 constexpr char kStarterPacketKey[] = "starter_pkt_v1";
 constexpr char kCacheVersionKey[] = "seed_cache";
@@ -45,41 +45,13 @@ constexpr std::array<uint64_t, 5> kStarterRetryMs{5000, 15000, 30000, 60000, 120
 constexpr uint64_t kStarterUnsupportedMs = 300000;
 constexpr uint64_t kStarterStoreRetryMs = 3000;
 constexpr size_t kStateBytes = 6144;
-constexpr int kRecentResults = 4, kBatchSize = 4, kUrlLength = 384;
+constexpr int kRecentResults = 4, kBatchSize = 4, kUrlLength = 2048;
 constexpr int kTimeoutMs = 8000, kLookupTimeoutMs = 16000, kApplyTimeoutMs = 120000;
 
-// 三个文件直接使用已发布的 RIP1 字节。安装路径和遥测都使用同一个产物 ID。
-extern const uint8_t sunriseStart[] asm("_binary_388966570388357120_rip_start");
-extern const uint8_t sunriseEnd[] asm("_binary_388966570388357120_rip_end");
-extern const uint8_t seaweedStart[] asm("_binary_388970329772392449_rip_start");
-extern const uint8_t seaweedEnd[] asm("_binary_388970329772392449_rip_end");
-extern const uint8_t gobyStart[] asm("_binary_388967363699015681_rip_start");
-extern const uint8_t gobyEnd[] asm("_binary_388967363699015681_rip_end");
-
-struct StarterPackage {
-  const char *id, *key;
-  const uint8_t *start, *end;
-
-  Ref ref() const { return {id, key}; }
-  size_t size() const { return end - start; }
-};
-
-constexpr StarterPackage kStarterScene{"388966570388357120", "coral-sunrise", sunriseStart, sunriseEnd};
-constexpr StarterPackage kStarterObject{"388970329772392449", "kenney-seaweed-green-b", seaweedStart, seaweedEnd};
-constexpr StarterPackage kStarterFish{"388967363699015681", "lantern-goby-jade", gobyStart, gobyEnd};
-constexpr const StarterPackage *kStarter[] = {&kStarterScene, &kStarterObject, &kStarterFish};
-
-const StarterPackage *starterPackage(const std::string &id) {
-  for (const auto *package : kStarter)
-    if (id == package->id) return package;
-  return nullptr;
-}
-
-// 只读流让同一套 RIP1 校验也能在 SPIFFS 不可写时从固件闪存加载开局画面。
-FILE *openStarter(const StarterPackage &package) {
-  return fmemopen(const_cast<uint8_t *>(package.start), package.size(), "rb");
-}
-
+// 仅用于收口升级前已发出的首绑请求。新开缸展示鱼不参与旧首绑流程。
+const Ref legacyGrant{"388967363699015681","lantern-goby-jade"};
+extern const uint8_t initialJson[] asm("_binary_factory_attributes_json_start");
+extern const uint8_t initialEnd[] asm("_binary_factory_attributes_json_end");
 struct Position {
   Ref resource;
   std::string id;
@@ -113,6 +85,7 @@ std::vector<Result> recent;
 std::vector<Item> catalog;
 ReportCursor generation{1, 1};
 std::shared_ptr<const Frame> currentFrame;
+std::weak_ptr<const Frame> shownFrame;
 Result completed;
 std::deque<SceneProgress> progress;
 constexpr char kDownloading[] = "DOWNLOADING";
@@ -295,28 +268,24 @@ bool addCatalog(cJSON *root, const std::vector<Item> &items) {
 
 Layout defaults(bool starterGranted) {
   Layout layout;
-  layout.epoch = uuid();
-  layout.starterGranted = starterGranted;
-  layout.background = kStarterScene.ref();
-  layout.objects.push_back({kStarterObject.ref(), "starter-seaweed", 120, 165});
-  // 开局展示鱼直接用成鱼精灵。Core 的批次授权到达前，不在鱼场创建可结算批次。
-  if (!starterGranted) layout.fish.push_back({kStarterFish.ref(), 1});
+  auto packet=mqtt_protocol::parse_object(std::string(reinterpret_cast<const char*>(initialJson),initialEnd-initialJson));
+  if(packet){auto *layoutNode=cJSON_GetObjectItemCaseSensitive(packet.get(),"sceneLayout");
+    if(layoutNode)cJSON_ReplaceItemInObjectCaseSensitive(layoutNode,"layoutEpoch",cJSON_CreateString("factory"));}
+  if(!packet || !parseLayout(get(packet.get(),"sceneLayout"),layout,true))return {};
+  layout.epoch=uuid();
+  layout.starterGranted=starterGranted;
   return layout;
 }
 
 std::string resourcePath(const std::string &id) {
-  return std::string(kPath) + "/" + id + ".rip";
+  return std::string(kPath) + "/" + id + ".zip";
 }
 
 bool loadAsset(Kind kind, const Ref &ref, Palette &palette, Image &out) {
   if (ref.artifact.empty()) return false;
-  // 开局产物的闪存副本和安装文件同源。直接读闪存可让启动画面独立于 SPIFFS，
-  // 并省下默认背景的 120×120 字节解码缓冲，给 MQTT 和 HTTPS 交握留空间。
-  const auto *starter = starterPackage(ref.artifact);
-  FILE *source = starter ? openStarter(*starter) : fopen(resourcePath(ref.artifact).c_str(), "rb");
-  std::unique_ptr<FILE, decltype(&fclose)> file(source, fclose);
-  return inspectPackage(file.get(), ref.artifact, nullptr, kind, ref.key, &palette, &out,
-                        starter ? starter->start : nullptr);
+  out.stream=openRaq(resourcePath(ref.artifact));
+  if(!out.stream || out.stream->info.kind!=unsigned(kind) || out.stream->info.key!=ref.key)return false;
+  out.width=out.stream->info.width;out.height=out.stream->info.height;return true;
 }
 
 int available(const std::vector<Item> &items, Kind kind, const Ref &ref) {
@@ -329,6 +298,7 @@ int available(const std::vector<Item> &items, Kind kind, const Ref &ref) {
 const char *buildFrame(const Layout &layout, const std::vector<Item> &items, Frame &next) {
   if (!loadAsset(Kind::Scene, layout.background, next.palette, next.background))
     return "RESOURCE_INVALID";
+  next.backgroundKey = layout.background.key;
   size_t bytes = next.background.pixels.size();
   for (const auto &prop : layout.objects) {
     const int instances = std::count_if(layout.objects.begin(), layout.objects.end(),
@@ -336,7 +306,8 @@ const char *buildFrame(const Layout &layout, const std::vector<Item> &items, Fra
     if (instances > available(items, Kind::Object, prop.resource)) return "RESOURCE_INVALID";
     PlacedImage placed{prop.x, prop.y, {}};
     if (!loadAsset(Kind::Object, prop.resource, next.palette, placed.image)) return "RESOURCE_INVALID";
-    if (prop.x + placed.image.width * 2 > kWidth || prop.y + placed.image.height * 2 > kHeight)
+    const unsigned scale=next.background.stream->info.seats[placed.image.stream->info.seat].scale;
+    if(prop.x+(placed.image.width*scale+50)/100>kWidth || prop.y+(placed.image.height*scale+50)/100>kHeight)
       return "OBJECT_OUT_OF_BOUNDS";
     bytes += placed.image.pixels.size();
     if (bytes > kDecodedBytes) return "LAYOUT_TOO_LARGE";
@@ -421,7 +392,7 @@ void mountResources(bool initialize) {
   esp_vfs_spiffs_conf_t config{};
   config.base_path = kPath;
   config.partition_label = kPart;
-  config.max_files = 3;
+  config.max_files = 36;
   esp_err_t status = esp_vfs_spiffs_register(&config);
   if (status != ESP_OK && initialize && erasedPartition()) {
     config.format_if_mount_failed = true;
@@ -443,96 +414,28 @@ void scanResources() {
   if (!directory) return;
   while (const dirent *entry = readdir(directory.get())) {
     const std::string name = entry->d_name;
-    if (name.size() < 5 || name.substr(name.size() - 4) != ".rip") continue;
+    if (name.size() < 5 || name.substr(name.size() - 4) != ".zip") continue;
     const std::string id = name.substr(0, name.size() - 4);
     if (!validArtifact(id)) continue;
     const auto path = resourcePath(id);
     struct stat info{};
     if (stat(path.c_str(), &info) != 0 || info.st_size <= 0 || info.st_size > kPackageBytes) continue;
     cacheBytes += info.st_size;
-    if (starterPackage(id)) continue;  // 开局包已在清单中，扫描只累计实际磁盘占用。
+
     std::unique_ptr<FILE, decltype(&fclose)> file(fopen(path.c_str(), "rb"), fclose);
     std::vector<Item> assets;
     if (inspectPackage(file.get(), id, &assets, Kind::Scene, {}, nullptr, nullptr) &&
         fitsInventory(catalog, assets))
-      catalog.insert(catalog.end(), assets.begin(), assets.end());
+      { catalog.insert(catalog.end(), assets.begin(), assets.end());
+        for(const auto &item:assets)ESP_LOGI(kTag,"installed id=%s kind=%u key=%s bytes=%ld",id.c_str(),unsigned(item.kind),item.ref.key.c_str(),long(info.st_size)); }
   }
 }
 
-// 只清理资源安装包，保留同一 SPIFFS 分区中鱼场的两个事务快照文件。
-bool removeOldPackages(const std::shared_ptr<const farm::Visual> &fish) {
-  std::unique_ptr<DIR, decltype(&closedir)> directory(opendir(kPath), closedir);
-  if (!directory) return false;
-  bool complete = true;
-  while (const dirent *entry = readdir(directory.get())) {
-    const std::string_view name(entry->d_name);
-    if (name.size() <= 4 || name.substr(name.size() - 4) != ".rip") continue;
-    const std::string id(name.substr(0, name.size() - 4));
-    if (!validArtifact(id) || starterPackage(id)) continue;
-    // 在缸鱼仍需用原始素材重建画面。受 Core 管理的批次不随资源换代销毁。
-    if (fish && std::any_of(fish->batches.begin(), fish->batches.end(),
-        [&](const farm::VisibleBatch &batch) { return batch.batch.resource.artifact == id; })) continue;
-    if (unlink(resourcePath(id).c_str()) == 0)
-      ESP_LOGI(kTag, "old resource removed artifact=%s", id.c_str());
-    else if (errno != ENOENT) {
-      complete = false;
-      ESP_LOGW(kTag, "old resource cleanup failed artifact=%s errno=%d", id.c_str(), errno);
-    }
-  }
-  return complete;
-}
-
-// 逐块比较原始产物，正常重启不反复写 SPIFFS，也能发现同 ID 的残缺文件。
-bool starterInstalled(const StarterPackage &package, const std::string &path) {
-  std::unique_ptr<FILE, decltype(&fclose)> file(fopen(path.c_str(), "rb"), fclose);
-  if (!file) return false;
-  uint8_t block[256];
-  for (size_t offset = 0; offset < package.size();) {
-    const size_t length = std::min(sizeof block, package.size() - offset);
-    if (fread(block, 1, length, file.get()) != length ||
-        std::memcmp(block, package.start + offset, length) != 0) return false;
-    offset += length;
-  }
-  return fgetc(file.get()) == EOF && !ferror(file.get());
-}
-
-bool installStarter(const StarterPackage &package) {
-  const auto path = resourcePath(package.id);
-  if (starterInstalled(package, path)) return true;
-  FILE *file = fopen(kTemp, "wb");
-  if (!file) return false;
-  // 复用安装暂存路径，数据完整同步以后才替换正式文件。重启会清理中断的暂存文件。
-  const bool synced = fwrite(package.start, 1, package.size(), file) == package.size() &&
-                      fflush(file) == 0 && fsync(fileno(file)) == 0;
-  const int closed = fclose(file);
-  // SPIFFS 的 rename 不覆盖同名文件。只在暂存成功后移除已确认不匹配的旧包。
-  if (synced && closed == 0 && (unlink(path.c_str()) == 0 || errno == ENOENT) &&
-      rename(kTemp, path.c_str()) == 0) return true;
-  unlink(kTemp);
-  return false;
-}
-
+// 工厂烧录与在线安装使用相同的单资源 ZIP。重启按实物扫描，并丢弃上次中断的暂存。
 bool prepareResources() {
-  catalog.clear();
-  cacheBytes = 0;
-  bool complete = mounted;
-  if (mounted) unlink(kTemp);
-  for (const auto *package : kStarter) {
-    std::vector<Item> items;
-    std::unique_ptr<FILE, decltype(&fclose)> file(openStarter(*package), fclose);
-    if (!inspectPackage(file.get(), package->id, &items, Kind::Scene, {}, nullptr, nullptr)) {
-      complete = false;
-      ESP_LOGE(kTag, "invalid embedded starter package: %s", package->id);
-      continue;
-    }
-    if (mounted && !installStarter(*package)) {
-      complete = false;
-      ESP_LOGW(kTag, "starter package available from firmware only: %s", package->id);
-    }
-    catalog.insert(catalog.end(), items.begin(), items.end());
-  }
-  scanResources();
-  return complete;
+  catalog.clear();cacheBytes=0;
+  if(!mounted)return false;
+  unlink(kTemp);scanResources();return true;
 }
 
 bool validUrl(const std::string &url) {
@@ -634,7 +537,7 @@ const char *makeResourceRoom(InstallCache &cache, const std::vector<Item> &incom
   int recoverable = 0;
   for (const auto &item : cache.items) {
     const auto &id = item.ref.artifact;
-    if (item.kind != kind || starterPackage(id) ||
+    if (item.kind != kind ||
         std::find(pinned.begin(), pinned.end(), id) != pinned.end()) continue;
     const auto known = std::find_if(idle.begin(), idle.end(),
         [&](const Candidate &package) { return package.artifact == id; });
@@ -678,11 +581,9 @@ const char *download(const std::string &id, const std::string &url, uint64_t dea
                      bool singleScene, InstallMode mode) {
   const bool probe = mode == InstallMode::Probe;
   const uint64_t started = esp_timer_get_time() / 1000;
-  const size_t pathEnd = url.find_first_of("?#");
   constexpr uint32_t heapCaps = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL;
-  ESP_LOGI(kTag, "asset HTTPS begin req=%s artifact=%s url=%.*s url_len=%u free=%u largest=%u",
-           reqId.c_str(), id.c_str(), int(pathEnd == std::string::npos ? url.size() : pathEnd),
-           url.c_str(), unsigned(url.size()), unsigned(heap_caps_get_free_size(heapCaps)),
+  ESP_LOGI(kTag, "asset HTTPS begin req=%s artifact=%s url_len=%u free=%u largest=%u",
+           reqId.c_str(), id.c_str(), unsigned(url.size()), unsigned(heap_caps_get_free_size(heapCaps)),
            unsigned(heap_caps_get_largest_free_block(heapCaps)));
   esp_http_client_config_t settings{};
   settings.url = url.c_str();
@@ -943,12 +844,7 @@ void applyTask(void *context) {
           setProgress(job->id, "INSTALLING");
         }
         // HTTPS 客户端已经释放。为候选像素、存档序列化及网络任务保留可用堆。
-        size_t pixels = next.objects.size() * 32 * 32;
-        if (next.background.artifact != kStarterScene.id) pixels += kBackgroundSide * kBackgroundSide;
-        for (const auto &stock : next.fish) pixels += stock.count * kSpriteSide * kSpriteSide;
-        if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < pixels + 20 * 1024)
-          error = "INSUFFICIENT_MEMORY";
-        else {
+        {
           picture = std::make_shared<Frame>();
           error = buildFrame(next, cache.items, *picture);
         }
@@ -1004,18 +900,19 @@ bool persistStarterGrant() {
     picture = currentFrame;
   }
 
-  const auto resource = kStarterFish.ref();
+  const auto resource = legacyGrant;
   size_t offset = 0;
   auto stock = next.fish.begin();
   for (; stock != next.fish.end() && !(stock->resource == resource); ++stock) offset += stock->count;
-  if (stock != next.fish.end()) {
+  const bool changed = stock != next.fish.end();
+  if (changed) {
     // 只删开局的一条。其余图层和成长鱼场的批次、存档及补报保持独立。
     auto updated = std::make_shared<Frame>(*picture);
     updated->fish.erase(updated->fish.begin() + offset);
     picture = std::move(updated);
     if (--stock->count == 0) next.fish.erase(stock);
+    ++next.revision;
   }
-  ++next.revision;
   next.starterGranted = true;
   const bool saved = persist(next, results);
   {
@@ -1023,7 +920,7 @@ bool persistStarterGrant() {
     if (saved) {
       current = std::move(next);
       currentFrame = std::move(picture);
-      ++generation.layout;
+      if (changed) ++generation.layout;
     }
     running = false;
   }
@@ -1084,7 +981,10 @@ void prepare() {
       ESP_LOGE(kTag, "starter scene unavailable: %s", error);
       return;
     }
-    if (!persist(loaded, saved)) ESP_LOGW(kTag, "started with an unpersisted default layout");
+    if (!persist(loaded, saved)) {
+      ESP_LOGE(kTag, "failed to persist default layout");
+      return;
+    }
   }
   current = std::move(loaded);
   recent = std::move(saved);
@@ -1092,41 +992,13 @@ void prepare() {
   if (!current.starterGranted) restoreStarterPacket();
 }
 
-void migrateStarterResources() {
-  // 在鱼场存档恢复后、网络和 LCD 循环启动前运行。不可读的鱼场不启用删除，避免误删在缸素材。
-  if (!mounted || !stateStore || !currentFrame || !farm::storageReady()) return;
-  uint8_t version = 0;
-  const auto status = nvs_get_u8(stateStore, kCacheVersionKey, &version);
-  if (status != ESP_ERR_NVS_NOT_FOUND && (status != ESP_OK || version >= kStarterCacheVersion)) return;
-
-  const auto oldResource = [](const auto &item) { return !starterPackage(item.resource.artifact); };
-  if (!starterPackage(current.background.artifact) ||
-      std::any_of(current.objects.begin(), current.objects.end(), oldResource) ||
-      std::any_of(current.fish.begin(), current.fish.end(), oldResource)) {
-    // 先提交可离线绘制的开局布局，再清理旧包。掉电重启时布局不会引用已删文件。
-    auto next = defaults(current.starterGranted);
-    if (current.revision < std::numeric_limits<int>::max()) {
-      next.epoch = current.epoch;
-      next.revision = current.revision + 1;
-    }
-    auto picture = std::make_shared<Frame>();
-    if (buildFrame(next, catalog, *picture) || !persist(next, recent)) return;
-    current = std::move(next);
-    currentFrame = std::move(picture);
-    ++generation.layout;
-  }
-  const bool removed = removeOldPackages(farm::visual());
-  const bool installed = prepareResources();
-  ++generation.catalog;
-  if (removed && installed && nvs_set_u8(stateStore, kCacheVersionKey, kStarterCacheVersion) == ESP_OK &&
-      nvs_commit(stateStore) == ESP_OK) {
-    ESP_LOGI(kTag, "starter resource cache migrated; installed entries=%u", unsigned(catalog.size()));
-  }
-}
-
 std::shared_ptr<const Frame> frame() {
   std::lock_guard<std::mutex> guard(stateMutex);
   return currentFrame;
+}
+
+void rendered(const std::shared_ptr<const Frame>&frame){
+  std::lock_guard<std::mutex> guard(stateMutex);shownFrame=frame;
 }
 
 bool validCommand(const std::string &id, const cJSON *payload) {
@@ -1292,33 +1164,8 @@ std::string starterMessage(uint64_t now, uint64_t stamp) {
     return {};
   }
 
-  if (starterReport.message.empty()) {
-    const auto id = uuid();
-    Json request(cJSON_CreateObject(), cJSON_Delete);
-    if (!request || !cJSON_AddNumberToObject(request.get(), "schemaVersion", 1) ||
-        !cJSON_AddStringToObject(request.get(), "reqId", id.c_str()) ||
-        !cJSON_AddStringToObject(request.get(), "type", farm::kReportFarm) ||
-        !cJSON_AddNumberToObject(request.get(), "ts", static_cast<double>(stamp))) {
-      starterReport.next = now + kStarterStoreRetryMs;
-      return {};
-    }
-    auto *payload = cJSON_AddObjectToObject(request.get(), "payload");
-    auto *changes = payload ? cJSON_AddArrayToObject(payload, "changes") : nullptr;
-    auto *row = changes ? appendObject(changes) : nullptr;
-    if (row && farm::addId(row, "seq", 1) && cJSON_AddStringToObject(row, "kind", "STARTER") &&
-        addRef(cJSON_AddObjectToObject(row, "resource"), kStarterFish.ref()) &&
-        cJSON_AddNumberToObject(row, "count", 1)) {
-      auto packet = json(request.get());
-      if (!packet.empty() && saveStarterPacket(packet)) {
-        starterReport.id = id;
-        starterReport.message = std::move(packet);
-      }
-    }
-    if (starterReport.message.empty()) {
-      starterReport.next = now + kStarterStoreRetryMs;
-      return {};
-    }
-  }
+  // 没有待确认的旧请求时不发送首绑赠鱼；展示数量只由布局决定。
+  if(starterReport.message.empty())return {};
   starterReport.next = now + starterDelay();
   return starterReport.message;
 }
@@ -1340,7 +1187,7 @@ bool acceptStarterResponse(cJSON *doc, uint64_t now) {
     const auto status = str(get(payload, "status"));
     if (status == "REGISTERED") {
       farm::StarterGrant value;
-      if (!farm::readStarterGrant(payload, kStarterFish.ref(), value)) return true;
+      if (!farm::readStarterGrant(payload, legacyGrant, value)) return true;
       grant = std::move(value);
     } else if (status != "ALREADY_REGISTERED") return true;
   } else if (code != "STARTER_NOT_ELIGIBLE" &&
@@ -1373,7 +1220,7 @@ bool addReport(cJSON *root, const ReportCursor &sent, ReportCursor &next) {
   std::vector<Item> items;
   {
     std::lock_guard<std::mutex> guard(stateMutex);
-    if (!currentFrame || (generation.layout == sent.layout && generation.catalog == sent.catalog))
+    if (!currentFrame || shownFrame.lock() != currentFrame || (generation.layout == sent.layout && generation.catalog == sent.catalog))
       return false;
     next = generation;
     if (next.layout != sent.layout) layout = current;

@@ -7,3 +7,8 @@ set(COMPONENTS main)
 set(PROJECT_VER "0.1.1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(cubee_aquarium)
+
+# SPIFFS 仍负责锁和页迁移，分区读取直接使用缓存映射。
+idf_component_get_property(reef_spiffs spiffs COMPONENT_DIR)
+set_property(SOURCE "${reef_spiffs}/spiffs_api.c" DIRECTORY "${reef_spiffs}"
+             APPEND PROPERTY COMPILE_DEFINITIONS esp_partition_read=reef_spiffs_read)

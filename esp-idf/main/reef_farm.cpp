@@ -314,7 +314,7 @@ bool registerStarter(const StarterGrant &grant) {
   State next = replaced ? State{} : state;
   if (next.revision == kDecimalMax) return false;
   auto sprite = loadFishSprite(grant.batch.resource);
-  if (!sprite) return false;
+  // 已确认的旧首绑回执仍可结算，退役素材不再绘制。
   next.epoch = grant.epoch;
   ++next.revision;
   next.wallMs = wallMs();

@@ -18,7 +18,7 @@ bool readFlag(const char *key, bool fallback) {
 }
 
 /** 先记录启动试验标记，使意外复位后可以退回为离线鱼缸。 */
-void beginHotspot() {
+void beginRadio() {
   networkWanted = false;
   if (networkReady || !reefStorage) return;
   if (!saveFlag("radioTrial", true)) return;
@@ -101,7 +101,7 @@ void handleUart() {
 
 /** 无线电稳定 20 秒后解除启动保护，BOOT 长按可打开配网窗口。 */
 void tickLocalControls(uint32_t now) {
-  if (networkWanted && now > 2500) beginHotspot();
+  if (networkWanted && now > 2500) beginRadio();
   if (networkReady && radioTrial && nowMs() - radioStarted > 20000) {
     if (saveFlag("radioTrial", false)) std::printf("PHONE_RADIO_STABLE trial_complete=1\n");
     radioTrial = false;

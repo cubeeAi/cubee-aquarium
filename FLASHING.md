@@ -22,6 +22,8 @@ idf.py -B build-network -D SDKCONFIG=build-network/sdkconfig -p PORT app-flash
 idf.py -B build-network -p PORT monitor
 ```
 
+从旧像素版或联调试样切换时，需同时安装默认包里的 9 个 ZIP，并清理退役素材。SPIFFS 同时有养成存档，已有设备应逐文件迁移，保留非资源文件及其元数据。请勿将空白板的整分区镜像写入已有存档的设备。
+
 如设备在 OTA 槽运行，先核实活动槽和更新方式。串口被占用时，先退出监视器再烧录。
 
 ## 新板初始化
@@ -31,6 +33,7 @@ idf.py -B build-network -p PORT monitor
 ```sh
 cd esp-idf
 idf.py -B build-network -D SDKCONFIG=build-network/sdkconfig -p PORT flash
+idf.py -B build-network -p PORT spiffs-flash
 ```
 
 ## 首次启动

@@ -3,6 +3,9 @@
 #include <string>
 #include "esp_err.h"
 
+// 以 0.25 dBm 为单位，启动和 STA 恢复沿用同一功率。
+inline constexpr int kReefWifiTxPower = 34;
+
 /** 注册事件并加载已验证的 Wi-Fi 配置，之后由后台任务管理 STA。 */
 esp_err_t reefPrepareStation();
 esp_err_t reefRunStation();

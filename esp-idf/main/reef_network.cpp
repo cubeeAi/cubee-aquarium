@@ -1,4 +1,5 @@
 #include "reef_network.h"
+#include "reef_http.h"
 #include "reef_mqtt.h"
 #include "services/mqtt_protocol.h"
 #include "services/network_recovery.h"
@@ -8,6 +9,7 @@
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <optional>
 
 #include "esp_event.h"
 #include "esp_log.h"
@@ -26,6 +28,7 @@ constexpr char kTag[] = "reef_network";
 constexpr char kSpace[] = "reef_net";
 constexpr char kWifiKey[] = "wifi_v1";
 constexpr uint64_t kSetupWindow = 180000;
+constexpr uint64_t kSetupSuccessGrace = 3500;
 constexpr EventBits_t kIp = BIT0, kDisconnected = BIT1, kStopped = BIT2, kScanDone = BIT3;
 constexpr size_t kScanLimit = 16;
 
@@ -48,7 +51,8 @@ EventGroupHandle_t events = nullptr;
 TaskHandle_t worker = nullptr;
 Credentials active, pending;
 bool prepared = false, queued = false, configured = false;
-uint64_t provisionUntil = 0;
+uint64_t provisionUntil = 0, portalCloseAfter = 0;
+bool hotspot = false;
 Trial trial = Trial::Idle;
 bool scanQueued = false, scanning = false, scanFailed = false;
 uint64_t scanUntil = 0;
@@ -71,7 +75,7 @@ bool makeCredentials(const std::string &ssid, const std::string &pass, Credentia
   return true;
 }
 
-bool provisioningOpen() { return !configured || nowMs() < provisionUntil; }
+bool provisioningOpen(uint64_t now) { return !configured || now < provisionUntil; }
 
 bool load(Credentials &value) {
   nvs_handle_t nvs;
@@ -132,6 +136,8 @@ void wifiEvent(void *, esp_event_base_t base, int32_t id, void *) {
             set = kDisconnected;
           }
           break;
+        case WIFI_EVENT_AP_START: hotspot = true; break;
+        case WIFI_EVENT_AP_STOP: hotspot = false; break;
         case WIFI_EVENT_SCAN_DONE: set = kScanDone; break;
       }
     } else if (base == IP_EVENT) {
@@ -145,7 +151,7 @@ void wifiEvent(void *, esp_event_base_t base, int32_t id, void *) {
   if (set) xEventGroupSetBits(events, set);
 }
 
-// 保留 AP，只重置 STA。等待 STA_STOP 后才使用新参数，隔离旧连接事件。
+// 配网时只重置 STA，AP 与网页继续工作。正常联网恢复不启动 AP。
 esp_err_t replaceStation(const Credentials &value, bool rebuild = false) {
   {
     std::lock_guard<std::mutex> guard(lock);
@@ -156,16 +162,34 @@ esp_err_t replaceStation(const Credentials &value, bool rebuild = false) {
   xEventGroupClearBits(events, kStopped | kIp | kDisconnected);
   wifi_mode_t mode = WIFI_MODE_NULL;
   esp_err_t status = esp_wifi_get_mode(&mode);
-  if (status == ESP_OK && mode == WIFI_MODE_APSTA) {
+  const bool stationOnly = mode == WIFI_MODE_STA;
+  bool waitForStop = mode == WIFI_MODE_APSTA;
+  if (status == ESP_OK && stationOnly) {
+    // 与 DeskBuddy 一样，部分失败后的恢复不能等待已停止的 STA 再发 STOP。
+    int8_t power = 0;
+    waitForStop = esp_wifi_get_max_tx_power(&power) == ESP_OK;
+    status = esp_wifi_stop();
+    if (status == ESP_ERR_WIFI_NOT_STARTED) {
+      waitForStop = false;
+      status = ESP_OK;
+    }
+  } else if (status == ESP_OK && mode == WIFI_MODE_APSTA) {
     status = esp_wifi_set_mode(WIFI_MODE_AP);
-    if (status == ESP_OK &&
-        !(xEventGroupWaitBits(events, kStopped, pdTRUE, pdFALSE, pdMS_TO_TICKS(1500)) & kStopped)) {
-      status = ESP_ERR_TIMEOUT;
+  }
+  if (status == ESP_OK && waitForStop &&
+      !(xEventGroupWaitBits(events, kStopped, pdTRUE, pdFALSE, pdMS_TO_TICKS(1500)) & kStopped))
+    status = ESP_ERR_TIMEOUT;
+
+  xEventGroupClearBits(events, kIp | kDisconnected);
+  if (status == ESP_OK && !stationOnly) status = esp_wifi_set_mode(WIFI_MODE_APSTA);
+  if (status == ESP_OK && value.ssid[0]) status = setStation(value);
+  if (status == ESP_OK && stationOnly) {
+    status = esp_wifi_start();
+    if (status == ESP_OK) {
+      const auto power = esp_wifi_set_max_tx_power(kReefWifiTxPower);
+      if (power != ESP_OK) ESP_LOGW(kTag, "restore Wi-Fi tx power: %s", esp_err_to_name(power));
     }
   }
-  xEventGroupClearBits(events, kIp | kDisconnected);
-  if (status == ESP_OK) status = esp_wifi_set_mode(WIFI_MODE_APSTA);
-  if (status == ESP_OK && value.ssid[0]) status = setStation(value);
   {
     std::lock_guard<std::mutex> guard(lock);
     connection.finish_wifi_recovery(status == ESP_OK);
@@ -200,6 +224,8 @@ void testCredentials(const Credentials &candidate) {
     active = candidate;
     configured = true;
     provisionUntil = 0;
+    // 配网页每秒轮询。给手机读到保存成功的时间，再切回 STA。
+    portalCloseAfter = nowMs() + kSetupSuccessGrace;
     trial = Trial::Saved;
     ESP_LOGI(kTag, "Wi-Fi verified and saved");
   } else {
@@ -237,7 +263,7 @@ void finishScan(bool done) {
   ESP_LOGI(kTag, "Wi-Fi scan finished: ok=%d networks=%u", ok, static_cast<unsigned>(scanCount));
 }
 
-// 将 DeskBuddy 的恢复动作映射到 STA，保持鱼缸的 AP、DHCP 和 HTTP 服务。
+// 将 DeskBuddy 的恢复动作映射到 STA，保留配网窗口当前的 AP 状态。
 void recoverWifi() {
   Signals snapshot;
   {
@@ -268,6 +294,8 @@ void run(void *) {
       ESP_LOGW(kTag, "stored station config rejected: %s", esp_err_to_name(status));
     }
   }
+  std::optional<bool> portalState{false};  // 无线电以 STA 启动。
+  uint64_t nextPortalAttempt = 0;
   for (;;) {
     Credentials candidate;
     bool setup = false, startScan = false, scanActive = false;
@@ -299,9 +327,27 @@ void run(void *) {
     if (scanActive) {
       const bool done = xEventGroupWaitBits(events, kScanDone, pdTRUE, pdFALSE, 0) & kScanDone;
       if (done || nowMs() >= scanUntil) finishScan(done);
-    } else {
-      recoverWifi();
     }
+    // HTTP 停止会等待处理中的请求。锁外操作，避免 HTTP 状态查询和网络任务互等。
+    const uint64_t now = nowMs();
+    bool wantPortal;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      wantPortal = provisioningOpen(now) || now < portalCloseAfter || scanning;
+    }
+    if ((!portalState || *portalState != wantPortal) && now >= nextPortalAttempt) {
+      const auto status = reefSetSetupPortal(wantPortal);
+      if (status == ESP_OK) {
+        portalState = wantPortal;
+        nextPortalAttempt = 0;
+      } else {
+        portalState.reset();
+        nextPortalAttempt = now + 1000;
+        ESP_LOGW(kTag, "setup portal %s failed: %s", wantPortal ? "open" : "close",
+                 esp_err_to_name(status));
+      }
+    }
+    if (!scanActive) recoverWifi();
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
@@ -345,20 +391,21 @@ esp_err_t reefRunStation() {
 esp_err_t reefOpenProvisioning() {
   std::lock_guard<std::mutex> guard(lock);
   if (!worker) return ESP_ERR_INVALID_STATE;
+  if (trial != Trial::Connecting) trial = Trial::Idle;
   provisionUntil = nowMs() + kSetupWindow;
   return ESP_OK;
 }
 
 bool reefProvisioningOpen() {
   std::lock_guard<std::mutex> guard(lock);
-  return worker && provisioningOpen();
+  return worker && provisioningOpen(nowMs());
 }
 
 esp_err_t reefSubmitWifi(const std::string &ssid, const std::string &password) {
   Credentials value;
   if (!makeCredentials(ssid, password, value)) return ESP_ERR_INVALID_ARG;
   std::lock_guard<std::mutex> guard(lock);
-  if (!worker || !provisioningOpen() || trial == Trial::Connecting || scanning || scanQueued)
+  if (!worker || !provisioningOpen(nowMs()) || trial == Trial::Connecting || scanning || scanQueued)
     return ESP_ERR_INVALID_STATE;
   pending = value;
   queued = true;
@@ -368,7 +415,7 @@ esp_err_t reefSubmitWifi(const std::string &ssid, const std::string &password) {
 
 esp_err_t reefRequestScan() {
   std::lock_guard<std::mutex> guard(lock);
-  if (!worker || !provisioningOpen() || trial == Trial::Connecting) return ESP_ERR_INVALID_STATE;
+  if (!worker || !provisioningOpen(nowMs()) || trial == Trial::Connecting) return ESP_ERR_INVALID_STATE;
   if (!scanning) scanQueued = true;
   return ESP_OK;
 }
@@ -409,7 +456,8 @@ std::string reefNetworkStatus() {
   Json json(cJSON_CreateObject(), cJSON_Delete);
   if (!json) return "{}";
   cJSON_AddBoolToObject(json.get(), "configured", configured);
-  cJSON_AddBoolToObject(json.get(), "provisioning", worker && provisioningOpen());
+  cJSON_AddBoolToObject(json.get(), "provisioning", worker && provisioningOpen(nowMs()));
+  cJSON_AddBoolToObject(json.get(), "hotspot", hotspot);
   cJSON_AddBoolToObject(json.get(), "sta", connection.signals.ip_ready);
   cJSON_AddBoolToObject(json.get(), "mqtt", reefMqttReady());
   cJSON_AddStringToObject(json.get(), "trial", phases[static_cast<unsigned>(trial)]);

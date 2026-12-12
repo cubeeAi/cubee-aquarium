@@ -25,6 +25,7 @@ struct SceneFish {
 
 // Frame 持有完整 RIP1 画面，验证成功后一次性交给 LCD 线程。
 struct Frame {
+  std::string backgroundKey;  // 当前背景对应的前景遮挡区域。
   Palette palette;
   Image background;
   std::vector<PlacedImage> objects;
@@ -50,7 +51,7 @@ struct ReportCursor {
 // prepare 在 NVS 初始化后、网络启动前调用。不可写时仍可显示出厂布局。
 void prepare();
 // 在鱼场恢复后、网络启动前迁移旧素材。后续下载由版本标记保留。
-void migrateStarterResources();
+void rendered(const std::shared_ptr<const Frame>&frame);
 std::shared_ptr<const Frame> frame();
 
 // MQTT 校验与排队由网络线程处理。存储、取址等待和 HTTPS 在单个场景任务内串行执行。

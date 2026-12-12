@@ -79,6 +79,7 @@ struct ReportSchedule {
   bool statusSent = false;
   bool portalOpen = false;
 } reports;
+std::atomic<int> sceneMessage{-1};
 int rebootMessage = -1, lastPublished = -1;
 bool rebootAcked = false;
 uint64_t rebootDeadline = 0;
@@ -206,8 +207,22 @@ void publishSceneReport(uint64_t now, std::time_t stamp) {
   auto doc = reportEnvelope(stamp);
   reef::ReportCursor next;
   if (!doc || !reef::addReport(doc.get(), reports.scene, next)) return;
-  if (enqueue(telemetryTopic, serialize(doc.get())) >= 0) reports.scene = next;
-  else reports.sceneAt = now + kReportRetryMs;
+  // 空缸首次连接时让 C 端在同一条可信遥测中拿到布局和未开通鱼场。
+  // 养成代次建立后继续使用原独立快照及补报流程。
+  reef::farm::ReportCursor opening;
+  const bool attachFarm = !reports.scene.layout && !reef::starterCommitPending() &&
+                          !reef::farm::visual() && reef::farm::storageReady();
+  if (attachFarm && (!reef::farm::addReport(doc.get(), {}, opening) || !opening.clockTrusted)) return;
+  const auto wire = serialize(doc.get());
+  const int mid = enqueue(telemetryTopic, wire);
+  if (mid < 0) {
+    reports.sceneAt = now + kReportRetryMs;
+    return;
+  }
+  reports.scene = next;
+  if (attachFarm) reports.farm = std::move(opening);
+  sceneMessage = mid;
+  printf("REEF_RESOURCE_TX mid=%d %s\n", mid, wire.c_str());
 }
 
 void publishSceneProgress(uint64_t now, std::time_t stamp) {
@@ -230,7 +245,8 @@ void publishFarmReport(uint64_t now, std::time_t stamp) {
   auto doc = reportEnvelope(stamp);
   reef::farm::ReportCursor next;
   const bool refresh = reports.farmRecoveryAt && now >= reports.farmRecoveryAt;
-  if (!doc || !reef::farm::addReport(doc.get(), refresh ? reef::farm::ReportCursor{} : reports.farm, next)) return;
+  if (!doc || !reef::farm::addReport(doc.get(), refresh ? reef::farm::ReportCursor{} : reports.farm, next) ||
+      !next.clockTrusted) return;
   if (enqueue(telemetryTopic, serialize(doc.get())) >= 0) {
     reports.farm = std::move(next);
     if (refresh) reports.farmRecoveryAt = 0;
@@ -471,6 +487,7 @@ void eventHandler(void *, esp_event_base_t, int32_t id, void *data) {
       break;
     case MQTT_EVENT_PUBLISHED:
       lastPublished = event->msg_id;
+      if(event->msg_id==sceneMessage.load())printf("REEF_RESOURCE_PUBACK mid=%d\n",event->msg_id);
       if (event->msg_id == rebootMessage) rebootAcked = true;
       break;
     case MQTT_EVENT_DATA: {

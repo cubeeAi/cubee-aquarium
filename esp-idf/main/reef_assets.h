@@ -3,16 +3,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include "reef_raq.h"
 #include <string>
 #include <vector>
 
 namespace reef {
-inline constexpr char kProfile[] = "REEF_INDEXED_V1";
+inline constexpr char kProfile[] = "REEF_RGB565_V1";
 inline constexpr int kLoaderVersion = 1;
 inline constexpr int kObjects = 16;
 inline constexpr int kFish = 6;
-inline constexpr int kPackageBytes = 24 * 1024;
-inline constexpr int kCacheBytes = 512 * 1024;
+inline constexpr int kPackageBytes = 2 * 1024 * 1024;
+inline constexpr int kCacheBytes = 0x15e000;
 // 本机库存按数量累计，包含随固件内置的初始资源。
 inline constexpr int kStoredScenes = 6;
 inline constexpr int kStoredObjects = 24;
@@ -48,6 +49,7 @@ struct Item {
 
 // 同一场景的像素会在加载时统一重映射，绘制每帧时只读取索引。
 struct Image {
+  std::shared_ptr<const RaqStream> stream;
   uint8_t width = 0, height = 0;
   std::vector<uint8_t> pixels;
   // 随固件闪存映射的背景可以直接绘制，指针在固件生命周期内有效。

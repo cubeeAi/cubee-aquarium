@@ -29,6 +29,7 @@ constexpr char kTag[] = "reef_http";
 esp_netif_t *ap = nullptr;
 esp_netif_t *sta = nullptr;
 bool driverInitialized = false;
+httpd_handle_t portal = nullptr;
 
 int hexValue(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -191,6 +192,7 @@ esp_err_t saveWifi(httpd_req_t *request) {
 
 /** HTTP 任务有独立的栈和连接上限，慢客户端不会占用 LCD 绘制任务。 */
 esp_err_t startHttp() {
+  if (portal) return ESP_OK;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.max_open_sockets = 4;
   config.max_uri_handlers = 6;
@@ -218,9 +220,40 @@ esp_err_t startHttp() {
       return err;
     }
   }
+  portal = server;
   return ESP_OK;
 }
 } // namespace
+
+esp_err_t reefSetSetupPortal(bool open) {
+  wifi_mode_t mode = WIFI_MODE_NULL;
+  esp_err_t err = esp_wifi_get_mode(&mode);
+  if (err != ESP_OK) return err;
+  const auto wanted = open ? WIFI_MODE_APSTA : WIFI_MODE_STA;
+  if (mode != wanted) {
+    // 正常开关只改变 AP，STA 保持启动和已关联状态。
+    err = esp_wifi_set_mode(wanted);
+    if (err != ESP_OK) return err;
+  }
+  if (open) {
+    err = startHttp();
+    if (err != ESP_OK && esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK)
+      ESP_LOGW(kTag, "could not close hotspot after HTTP startup failure");
+    if (err == ESP_OK) {
+      esp_netif_ip_info_t ip{};
+      if (esp_netif_get_ip_info(ap, &ip) == ESP_OK)
+        std::printf("PHONE_HOTSPOT_READY ssid=%s ip=" IPSTR "\n", kSsid, IP2STR(&ip.ip));
+    }
+  } else if (portal) {
+    // 先停止无线广播，再释放 HTTP 连接和服务器任务。失败时保留句柄供下次重试。
+    err = httpd_stop(portal);
+    if (err == ESP_OK) {
+      portal = nullptr;
+      std::printf("PHONE_HOTSPOT_STOPPED\n");
+    }
+  }
+  return err;
+}
 
 esp_err_t reefStartNetwork() {
   // 网络初始化失败可由 BOOT 长按重试。已建的接口和驱动复用。
@@ -234,6 +267,7 @@ esp_err_t reefStartNetwork() {
     if (!ap) return ESP_ERR_NO_MEM;
   }
   if (!sta) sta = esp_netif_create_default_wifi_sta();
+  if (!sta) return ESP_ERR_NO_MEM;
   if (!driverInitialized) {
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     init.nvs_enable = 0;
@@ -242,9 +276,9 @@ esp_err_t reefStartNetwork() {
     driverInitialized = true;
   }
   err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
-  if (err != ESP_OK) return err;
-  const bool stationReady = sta && reefPrepareStation() == ESP_OK;
-  err = esp_wifi_set_mode(stationReady ? WIFI_MODE_APSTA : WIFI_MODE_AP);
+  if (err == ESP_OK) err = reefPrepareStation();
+  // 无线电启动前写入 AP 参数，给后续手动配网使用。实际启动只启用 STA。
+  if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_APSTA);
   if (err != ESP_OK) return err;
 
   wifi_config_t config = {};
@@ -255,23 +289,15 @@ esp_err_t reefStartNetwork() {
   config.ap.max_connection = 2;
   config.ap.authmode = WIFI_AUTH_WPA2_PSK;
   err = esp_wifi_set_config(WIFI_IF_AP, &config);
+  if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
+  if (err == ESP_OK) err = esp_wifi_start();
   if (err != ESP_OK) return err;
-  err = esp_wifi_start();
-  if (err != ESP_OK) return err;
-  err = esp_wifi_set_max_tx_power(34); // 以 0.25 dBm 为单位，沿用 8.5 dBm。
-  if (err == ESP_OK) err = startHttp();
+
+  err = esp_wifi_set_max_tx_power(kReefWifiTxPower);
+  if (err == ESP_OK) err = reefRunStation();
   if (err != ESP_OK) {
-    esp_wifi_stop();
-    return err;
+    const auto stopped = esp_wifi_stop();
+    if (stopped != ESP_OK) ESP_LOGW(kTag, "Wi-Fi startup cleanup: %s", esp_err_to_name(stopped));
   }
-
-  if (stationReady && reefRunStation() != ESP_OK)
-    ESP_LOGW(kTag, "Wi-Fi setup worker unavailable; local aquarium remains available");
-
-  esp_netif_ip_info_t ip = {};
-  if (esp_netif_get_ip_info(ap, &ip) == ESP_OK)
-    std::printf("PHONE_HOTSPOT_READY ssid=%s ip=" IPSTR "\n", kSsid, IP2STR(&ip.ip));
-  else
-    ESP_LOGW(kTag, "Hotspot started, address not available");
-  return ESP_OK;
+  return err;
 }
