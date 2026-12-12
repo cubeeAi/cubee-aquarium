@@ -278,7 +278,11 @@ Layout defaults(bool starterGranted) {
 }
 
 std::string resourcePath(const std::string &id) {
-  return std::string(kPath) + "/" + id + ".zip";
+  // 迁移中断时原包优先。只有副本校验完成且原包移除后才使用新文件。
+  const std::string base = std::string(kPath) + "/" + id;
+  struct stat info{};
+  if (stat((base + ".zip").c_str(), &info) == 0 || errno != ENOENT) return base + ".zip";
+  return base + ".rzp";
 }
 
 bool loadAsset(Kind kind, const Ref &ref, Palette &palette, Image &out) {
@@ -414,10 +418,14 @@ void scanResources() {
   if (!directory) return;
   while (const dirent *entry = readdir(directory.get())) {
     const std::string name = entry->d_name;
-    if (name.size() < 5 || name.substr(name.size() - 4) != ".zip") continue;
+    if (name.size() < 5) continue;
+    const auto ext = name.substr(name.size() - 4);
+    if (ext != ".zip" && ext != ".rzp") continue;
     const std::string id = name.substr(0, name.size() - 4);
     if (!validArtifact(id)) continue;
     const auto path = resourcePath(id);
+    // 断电后同一产物可能有两份，过渡副本不能被当作第二条可用鱼。
+    if (path != std::string(kPath) + "/" + name) continue;
     struct stat info{};
     if (stat(path.c_str(), &info) != 0 || info.st_size <= 0 || info.st_size > kPackageBytes) continue;
     cacheBytes += info.st_size;
@@ -431,11 +439,83 @@ void scanResources() {
   }
 }
 
+#ifdef REEF_RECOVERY_ID
+// 维护镜像中的只读副本与应用共同持久化。仅在串口明确发起且逐字节校验完成后写入标记。
+// 标记存在而原包已移除时，应用重启必须先还原该副本，不能把中断误判成用户删除。
+extern const uint8_t recoveryData[] asm("_binary_reef_recovery_start");
+extern const uint8_t recoveryEnd[] asm("_binary_reef_recovery_end");
+constexpr char kRecoveryMark[] = "/reef/" REEF_RECOVERY_ID ".hold";
+constexpr char kRecoverySource[] = "/reef/" REEF_RECOVERY_ID ".zip";
+constexpr char kRecoveryTarget[] = "/reef/" REEF_RECOVERY_ID ".rzp";
+
+bool restoreRecoveryFish() {
+  struct stat info{};
+  if (stat(kRecoveryMark, &info)) return errno == ENOENT;
+  if (!stat(kRecoverySource, &info)) return !unlink(kRecoveryMark);
+  if (errno != ENOENT) return false;
+  const size_t bytes = recoveryEnd - recoveryData;
+  const bool staged = stat(kRecoveryTarget, &info) != 0;
+  uint8_t buf[kArchiveBlock];
+  if (staged) {
+    if (errno != ENOENT) return false;
+    reefReclaimDeletedBlocks();
+    FILE *out = fopen(kTemp, "wb");
+    if (!out) return false;
+    // Flash 编程期间缓存可能不可用，通过 RAM 小块转写应用内的只读副本。
+    bool ok = !setvbuf(out, nullptr, _IOFBF, 8 * 251);
+    for (size_t pos = 0; ok && pos < bytes; pos += sizeof buf) {
+      const size_t n = std::min(sizeof buf, bytes - pos);
+      memcpy(buf, recoveryData + pos, n);
+      ok = fwrite(buf, 1, n, out) == n;
+    }
+    ok = ok && !fflush(out) && !fsync(fileno(out));
+    if (fclose(out) || !ok) return false;
+  }
+  // 切换前回读文件逐字节比对，已完成重命名但未清理标记也走同一检查。
+  const char *path = staged ? kTemp : kRecoveryTarget;
+  if (stat(path, &info) || info.st_size != long(bytes)) return false;
+  FILE *file = fopen(path, "rb");
+  if (!file) return false;
+  bool ok = true;
+  for (size_t pos = 0; ok && pos < bytes; pos += sizeof buf) {
+    const size_t n = std::min(sizeof buf, bytes - pos);
+    ok = fread(buf, 1, n, file) == n && !memcmp(buf, recoveryData + pos, n);
+  }
+  if (fclose(file) || !ok || (staged && rename(kTemp, kRecoveryTarget))) return false;
+  return !unlink(kRecoveryMark);
+}
+
+// 首包没有足够的暂存页。先从已烧录的应用副本解码全部原始字节，验证通过后才允许切换。
+bool compactRecoveryFish(FILE *raw, size_t bytes, size_t &stored) {
+  const size_t size = recoveryEnd - recoveryData;
+  FILE *copy = fmemopen(const_cast<uint8_t *>(recoveryData), size, "rb");
+  if (!copy) return false;
+  bool ok = matchesOriginal(raw, copy, bytes, stored) && stored == size;
+  if (fclose(copy) || !ok) return false;
+  ESP_LOGI(kTag, "fish recovery copy verified original=%u stored=%u", unsigned(bytes), unsigned(stored));
+  FILE *mark = fopen(kRecoveryMark, "wb");
+  if (!mark) return false;
+  // 只需要文件名持久化，避免在 ESP32 ROM 中走单字符写入的 __swbuf_r 路径。
+  ok = !fsync(fileno(mark));
+  if (fclose(mark) || !ok) return false;
+  struct stat info{};
+  return !stat(kRecoveryMark, &info);
+}
+#endif
+
 // 工厂烧录与在线安装使用相同的单资源 ZIP。重启按实物扫描，并丢弃上次中断的暂存。
 bool prepareResources() {
   catalog.clear();cacheBytes=0;
   if(!mounted)return false;
-  unlink(kTemp);scanResources();return true;
+  unlink(kTemp);
+#ifdef REEF_RECOVERY_ID
+  if (!restoreRecoveryFish()) {
+    ESP_LOGE(kTag, "fish recovery pending errno=%d", errno);
+    return false;
+  }
+#endif
+  scanResources();
+  return true;
 }
 
 bool validUrl(const std::string &url) {
@@ -575,7 +655,113 @@ const char *makeResourceRoom(InstallCache &cache, const std::vector<Item> &incom
   return "STORAGE_INSUFFICIENT";
 }
 
-// 串口只显示主机和对象路径。完整带签名的 URL 只交给 HTTPS 客户端。
+// SPIFFS_info 已扣除文件系统保留块。再留出两份成长存档和新文件的索引页，
+// 避免下载占掉下一次养成检查点的空间。实际写入失败仍由 fwrite/同步检查兜住。
+size_t stagingBudget(size_t cached) {
+  size_t total = 0, used = 0;
+  if (esp_spiffs_info(kPart, &total, &used) != ESP_OK || used >= total || cached >= kCacheBytes)
+    return 0;
+  const size_t available = std::min(total - used, kCacheBytes - cached);
+  constexpr size_t reserve = 2 * farm::kMaxStateBytes;
+  // 每个 256 字节的索引页至多映射 125 页数据，另计文件头和尾页。
+  const size_t overhead = (available / (120 * 251) + 3) * 251;
+  return available > reserve + overhead ? available - reserve - overhead : 0;
+}
+
+// 只迁移未被画面或鱼场使用的原始鱼包。副本有独立文件名，任一步失败均保留原包。
+// 断电留下的 .rzp 须重新与原包逐字节对比，才能继续上次未完成的切换。
+bool compactFish(const Ref &ref, size_t &saved) {
+  const auto base = std::string(kPath) + "/" + ref.artifact;
+  const auto source = base + ".zip", target = base + ".rzp";
+  struct stat info{};
+  if (stat(source.c_str(), &info)) return errno == ENOENT;
+  if (info.st_size <= 0 || info.st_size > kPackageBytes) return false;
+  const size_t bytes = info.st_size;
+  const auto close = [](FILE *f) { fclose(f); };
+  std::unique_ptr<FILE, decltype(close)> raw(fopen(source.c_str(), "rb"), close);
+  Archive original;
+  if (!raw || !original.open(raw.get())) return false;
+  if (original.offsets) return true;
+#ifdef REEF_RECOVERY_ID
+  if (ref.artifact == REEF_RECOVERY_ID && stat(target.c_str(), &info)) {
+    size_t stored = 0;
+    if (errno != ENOENT || !compactRecoveryFish(raw.get(), bytes, stored)) return false;
+    raw.reset();
+    if (unlink(source.c_str()) || !restoreRecoveryFish()) return false;
+    saved += bytes - stored;
+    ESP_LOGI(kTag, "fish cache verified key=%s original=%u stored=%u",
+             ref.key.c_str(), unsigned(bytes), unsigned(stored));
+    return true;
+  }
+#endif
+  if (stat(target.c_str(), &info)) {
+    if (errno != ENOENT) return false;
+    // 前一个原包已验证并释放，下一份写入前先回收其作废块。
+    reefReclaimDeletedBlocks();
+    FILE *out = fopen(kTemp, "wb");
+    if (!out) {
+      ESP_LOGW(kTag, "fish cache open failed errno=%d", errno);
+      return false;
+    }
+    bool ok = packOriginal(raw.get(), out, bytes) && !fflush(out) && !fsync(fileno(out));
+    if (!ok) ESP_LOGW(kTag, "fish cache write failed errno=%d", errno);
+    if (fclose(out) || !ok || rename(kTemp, target.c_str())) {
+      ESP_LOGW(kTag, "fish cache staging failed errno=%d", errno);
+      unlink(kTemp);
+      return false;
+    }
+  }
+  std::unique_ptr<FILE, decltype(close)> copy(fopen(target.c_str(), "rb"), close);
+  size_t stored = 0;
+  if (!copy || !matchesOriginal(raw.get(), copy.get(), bytes, stored)) {
+    ESP_LOGW(kTag, "fish cache verify failed");
+    return false;
+  }
+  copy.reset();
+  raw.reset();
+  if (unlink(source.c_str())) {
+    ESP_LOGW(kTag, "fish cache switch failed errno=%d", errno);
+    return false;
+  }
+  saved += bytes - stored;
+  ESP_LOGI(kTag, "fish cache verified key=%s original=%u stored=%u",
+           ref.key.c_str(), unsigned(bytes), unsigned(stored));
+  return true;
+}
+
+// 仅由串口显式启动，复用安装租约。迁移不改变库存项、布局与存档，也不持锁擦写闪存。
+void compactFishTask(void *) {
+  {
+    std::vector<Ref> fish;
+    std::vector<std::string> pinned;
+    {
+      std::lock_guard<std::mutex> guard(stateMutex);
+      protectLayout(current, pinned);
+      for (const auto &item : catalog) if (item.kind == Kind::Fish) fish.push_back(item.ref);
+    }
+    size_t saved = 0;
+#ifdef REEF_RECOVERY_ID
+    auto first = std::find_if(fish.begin(), fish.end(), [](const Ref &r) { return r.artifact == REEF_RECOVERY_ID; });
+    if (first != fish.end()) std::iter_swap(first, fish.begin());
+#endif
+    bool ok = farm::protectFishPackages(pinned);
+    for (const auto &ref : fish) {
+      if (!ok) break;
+      if (std::find(pinned.begin(), pinned.end(), ref.artifact) != pinned.end()) continue;
+      ok = compactFish(ref, saved);
+      if (!ok) ESP_LOGW(kTag, "fish cache retained key=%s errno=%d", ref.key.c_str(), errno);
+    }
+    {
+      std::lock_guard<std::mutex> guard(stateMutex);
+      cacheBytes -= std::min(cacheBytes, saved);
+      running = false;
+    }
+    ESP_LOGI(kTag, "fish cache finished result=%s saved=%u", ok ? "DONE" : "FAILED", unsigned(saved));
+  }
+  vTaskDelete(nullptr);
+}
+
+// 原始响应仍受协议上限、完整性和素材校验约束。分区空间按压缩后的实际字节计算。
 const char *download(const std::string &id, const std::string &url, uint64_t deadline,
                      InstallCache &cache, const Layout &requested, const std::string &reqId,
                      bool singleScene, InstallMode mode) {
@@ -608,19 +794,19 @@ const char *download(const std::string &id, const std::string &url, uint64_t dea
   const bool chunked = open && esp_http_client_is_chunked_response(client);
   const char *phase = !open ? "open" : length < 0 ? "headers" : status != 200 ? "status" : "staging";
   const char *error = "DOWNLOAD_FAILED";
-  size_t received = 0;
+  size_t received = 0, stored = 0, budget = 0;
   int lastRead = 0;
   bool complete = false;
   if (open && length >= 0 && status == 200) {
     if (length > kPackageBytes) error = "PACKAGE_TOO_LARGE";
-    else if (cache.bytes + length > kCacheBytes)
-      error = "STORAGE_INSUFFICIENT";
+    else if (!(budget = stagingBudget(cache.bytes))) error = "STORAGE_INSUFFICIENT";
     else if (FILE *file = fopen(kTemp, "wb")) {
-      uint8_t buffer[1024];
-      error = nullptr;
+      uint8_t buffer[kArchiveBlock];
+      ArchiveWriter writer;
+      error = writer.begin(file, size_t(length), budget) ? nullptr : "STORAGE_INSUFFICIENT";
       phase = "body";
       int priorPercent = -1;
-      for (;;) {
+      while (!error) {
         if (uint64_t(esp_timer_get_time() / 1000) >= deadline) {
           error = "DOWNLOAD_TIMEOUT";
           break;
@@ -631,7 +817,9 @@ const char *download(const std::string &id, const std::string &url, uint64_t dea
         if (!count) break;
         received += count;
         if (received > kPackageBytes) { error = "PACKAGE_TOO_LARGE"; break; }
-        if (cache.bytes + received > kCacheBytes || fwrite(buffer, 1, count, file) != size_t(count)) {
+        if (!writer.append(buffer, count)) {
+          ESP_LOGW(kTag, "asset staging failed bytes=%u file_error=%d errno=%d",
+                   unsigned(writer.stored()), ferror(file), errno);
           error = "STORAGE_INSUFFICIENT";
           break;
         }
@@ -649,7 +837,9 @@ const char *download(const std::string &id, const std::string &url, uint64_t dea
         phase = "body_incomplete";
         error = "DOWNLOAD_FAILED";
       }
-      if (!error && (fflush(file) != 0 || fsync(fileno(file)) != 0)) error = "STORAGE_INSUFFICIENT";
+      if (!error && (!writer.finish() || fflush(file) != 0 || fsync(fileno(file)) != 0))
+        error = "STORAGE_INSUFFICIENT";
+      stored = writer.stored();
       if (fclose(file) != 0 && !error) error = "STORAGE_INSUFFICIENT";
     } else error = "STORAGE_INSUFFICIENT";
   }
@@ -661,15 +851,16 @@ const char *download(const std::string &id, const std::string &url, uint64_t dea
     const auto providerCode = probe ? httpErrorCode(client, status, length) : std::string{};
     ESP_LOGW(kTag, "asset HTTPS failed req=%s artifact=%s phase=%s result=%s open=%s http=%d "
              "headers_len=%lld chunked=%d bytes=%u read=%d complete=%d errno=%d tls=0x%x "
-             "mbedtls=%d cert_flags=0x%x provider_code=%s elapsed_ms=%llu",
+             "mbedtls=%d cert_flags=0x%x provider_code=%s stored=%u budget=%u elapsed_ms=%llu",
              reqId.c_str(), id.c_str(), phase, error, esp_err_to_name(openResult), status,
              static_cast<long long>(length), int(chunked), unsigned(received), lastRead, int(complete),
              socketError, unsigned(tlsResult), tlsCode, unsigned(tlsFlags),
-             providerCode.empty() ? "-" : providerCode.c_str(),
+             providerCode.empty() ? "-" : providerCode.c_str(), unsigned(stored), unsigned(budget),
              static_cast<unsigned long long>(esp_timer_get_time() / 1000 - started));
   } else {
-    ESP_LOGI(kTag, "asset HTTPS complete req=%s artifact=%s http=%d headers_len=%lld bytes=%u",
-             reqId.c_str(), id.c_str(), status, static_cast<long long>(length), unsigned(received));
+    ESP_LOGI(kTag, "asset HTTPS complete req=%s artifact=%s http=%d headers_len=%lld bytes=%u stored=%u budget=%u",
+             reqId.c_str(), id.c_str(), status, static_cast<long long>(length), unsigned(received),
+             unsigned(stored), unsigned(budget));
   }
   esp_http_client_cleanup(client);
   if (!error) {
@@ -688,7 +879,7 @@ const char *download(const std::string &id, const std::string &url, uint64_t dea
       if (rename(kTemp, resourcePath(id).c_str()) != 0) error = "STORAGE_INSUFFICIENT";
       else {
         cache.items.insert(cache.items.end(), items.begin(), items.end());
-        cache.bytes += received;
+        cache.bytes += stored;
         cache.changed = true;
       }
     }
@@ -751,6 +942,8 @@ const char *downloadMissing(const std::vector<std::string> &missing, InstallCach
   if (missing.empty()) return nullptr;
   if (!mounted) return "STORAGE_UNAVAILABLE";
   const uint64_t deadline = esp_timer_get_time() / 1000 + kApplyTimeoutMs;
+  // 先回收上一笔临时文件留下的整块，避免持有 HTTPS 连接时连续擦除。
+  reefReclaimDeletedBlocks();
   const bool singleScene = mode == InstallMode::Scene && missing.size() == 1;
   for (size_t offset = 0; offset < missing.size();) {
     if (uint64_t(esp_timer_get_time() / 1000) >= deadline) return "DOWNLOAD_TIMEOUT";
@@ -776,6 +969,7 @@ struct FishJob {
   std::string id;
   Ref resource;
   bool probe = false;
+  bool scene = false;
 };
 
 void fishTask(void *context) {
@@ -788,7 +982,8 @@ void fishTask(void *context) {
       cache.bytes = cacheBytes;
     }
     Layout resources;
-    resources.fish.push_back({job->resource, 1});
+    if (job->scene) resources.background = job->resource;
+    else resources.fish.push_back({job->resource, 1});
     const auto missing = job->probe ? std::vector<std::string>{job->resource.artifact}
                                     : missingFiles(resources, cache.items);
     const auto mode = job->probe ? InstallMode::Probe : InstallMode::Release;
@@ -968,7 +1163,8 @@ void prepare() {
   esp_err_t stateStatus = nvs_open(kStorage, NVS_READWRITE, &stateStore);
   if (stateStatus == ESP_OK) stateStatus = nvs_get_blob(stateStore, kStateKey, nullptr, &size);
   mountResources(true);
-  prepareResources();
+  // 恢复尚未完成时不能用不完整的库存覆盖原布局。
+  if (!prepareResources()) return;
   Layout loaded;
   std::vector<Result> saved;
   auto picture = std::make_shared<Frame>();
@@ -1049,13 +1245,14 @@ std::shared_ptr<const FishSprite> loadFishSprite(const Ref &resource) {
   return sprite;
 }
 
-static const char *submitFishJob(const std::string &id, const Ref &resource, bool probe) {
+// 造景探测也使用单资源任务，不下发布局、不保留暂存包。
+static const char *submitFishJob(const std::string &id, const Ref &resource, bool probe, bool scene = false) {
   {
     std::lock_guard<std::mutex> guard(stateMutex);
     if (running) return "BUSY";
     running = true;
   }
-  auto *job = new (std::nothrow) FishJob{id, resource, probe};
+  auto *job = new (std::nothrow) FishJob{id, resource, probe, scene};
   if (job && xTaskCreate(fishTask, "reef_fish_asset", 6144, job, 3, nullptr) == pdPASS)
     return nullptr;
   delete job;
@@ -1068,9 +1265,24 @@ const char *submitFishSprite(const std::string &id, const Ref &resource) {
   return submitFishJob(id, resource, false);
 }
 
-const char *probeFishResource(const Ref &resource) {
+// 与安装共用互斥标志，避免启动任务时仍持有其第一步需要的状态锁。
+const char *compactFishCache() {
+  {
+    std::lock_guard<std::mutex> guard(stateMutex);
+    if (!mounted || !currentFrame) return "STORAGE_UNAVAILABLE";
+    if (running) return "BUSY";
+    running = true;
+  }
+  if (xTaskCreate(compactFishTask, "reef_compact", 8192, nullptr, 3, nullptr) == pdPASS)
+    return nullptr;
+  std::lock_guard<std::mutex> guard(stateMutex);
+  running = false;
+  return "INSUFFICIENT_MEMORY";
+}
+
+const char *probeResource(const Ref &resource, bool scene) {
   if (!validArtifact(resource.artifact) || !validKey(resource.key)) return "BAD_PAYLOAD";
-  return submitFishJob("serial-" + uuid(), resource, true);
+  return submitFishJob("serial-" + uuid(), resource, true, scene);
 }
 
 Result takeResult() {

@@ -17,7 +17,7 @@ Cubee 样机使用经典 ESP32 4 MB 和 ST7789 240 × 240。固件由 ESP-IDF 5.
 场景和摆件使用深水底色，泡泡与饲料的中间色阶单独提亮。
 ## 构建并烧录
 
-见 [经典 ESP32 4 MB 烧录说明](../FLASHING.md)。
+见 [经典 ESP32 4 MB 烧录说明](../FLASHING.md)。复用旧构建目录时，请确认 `sdkconfig` 中主任务栈为 8192 字节、系统事件任务栈为 4096 字节，与 `sdkconfig.defaults` 一致。
 
 ## 手机热点配网
 
@@ -29,9 +29,13 @@ Cubee 样机使用经典 ESP32 4 MB 和 ST7789 240 × 240。固件由 ESP-IDF 5.
 
 默认布局见 `factory-attributes.json`。蓝洞入口中有六种各一条的展示鱼、可躲藏珊瑚洞和扇贝壳。原始商城 ZIP 放在 `factory/<artifactId>.zip`。设备从 SPIFFS 扫描并检验文件，实际显示首帧之后才上报 `resourceCapabilities`、`localResources` 和 `sceneLayout`。首次布局使用持久化的 UUID 和修订号 1。展示鱼不产生首绑赠鱼、购买或养成批次记录。
 
-`applySceneComposition` 和鱼苗投放按 `artifactId` 查询所缺资源。`getResourceDownloadUrls` 使用独立 MQTT 请求，取得签名 HTTPS 地址后分块写入暂存文件。固件验证 ZIP 目录、CRC、RAQ1 结构、类型、素材键及数据长度，然后提交安装文件。布局在保存成功后切换。申请地址或下载失败时保留当前布局。串口命令 `ASSET_PROBE <artifactId> <assetKey>` 对一份鱼资源执行相同的下载和校验，最后清理暂存。
+`applySceneComposition` 和鱼苗投放按 `artifactId` 查询所缺资源。`getResourceDownloadUrls` 使用独立 MQTT 请求，取得签名 HTTPS 地址后分块写入暂存文件。固件验证 ZIP 目录、CRC、RAQ1 结构、类型、素材键及数据长度，然后提交安装文件。布局在保存成功后切换。申请地址或下载失败时保留当前布局。串口命令 `ASSET_PROBE <artifactId> <assetKey>` 探测鱼素材，`SCENE_PROBE <artifactId> <assetKey>` 探测造景。两者都执行下载、暂存和校验，完成后清理暂存，不改变库存和布局。
 
-本机库存上限为 6 套造景、24 件摆件和 12 条鱼。实际可装数量还受资源分区剩余空间约束，下载时须容纳完整暂存包。当前布局支持 1 套造景、最多 16 个摆件和 6 条鱼。
+本机库存上限为 6 套造景、24 件摆件和 12 条鱼。实际可装数量还受资源分区剩余空间约束。下载按 512 字节逻辑块无损压缩连续零字节，原样保存压缩无收益的块。SPIFFS 上新下载的素材以 `<artifactId>.rzp` 保存为本机 RZP1 格式，原始 `.zip` 仍可直接读取。旧固件无法识别 RZP1。安装和启动均按还原后的 ZIP 校验 CRC，显示按原始偏移读取对应块。暂存前先回收整块已删页，碎片较多时由 SPIFFS 优先整理已删页最多的块。空间预算使用分区实际可用量，预留两份成长存档和索引页，空间不足时保留当前布局。当前布局支持 1 套造景、最多 16 个摆件和 6 条鱼。
+
+串口维护命令 `COMPACT_FISH` 逐个压缩空闲鱼包，跳过当前布局、在养及待投放的鱼。仅在副本更小且还原后与原包逐字节一致时移除原包。断电时若两份同时存在，启动优先读取原包，重发命令会重新校验副本。完成后以 `fish cache finished` 日志为准。转换后请使用支持 RZP1 的固件，避免回退后素材无法读取。
+
+若连首份副本也没有空间，可在仓库根目录执行 `python3 tests/archive_test.py --export-factory-fish /tmp/reef-fish`，目标目录必须尚未创建。为维护构建指定 `-DREEF_RECOVERY_PACKAGE=/tmp/reef-fish/<artifactId>.rzp`，选择设备已有且空闲的一种出厂鱼。普通构建不启用此选项。维护镜像只在收到 `COMPACT_FISH` 并确认应用内副本解码后与设备原包逐字节相同时，才创建恢复标记、释放原包并回写副本。意外断电后使用同一维护镜像重启，待完成恢复并核对库存后再更换固件。
 
 ### 成长鱼群
 
@@ -53,7 +57,7 @@ Cubee 样机使用经典 ESP32 4 MB 和 ST7789 240 × 240。固件由 ESP-IDF 5.
 
 ### 发布产物格式
 
-加载规格为 `REEF_RGB565_V1`，`loaderVersion` 为 1。每个 ZIP 只有一个未压缩的 `reef.bin` 条目，包内以 `RAQ1` 开头。资源 ID 在设备上按十进制字符串保存，素材键取自包内。每个新包最多 2 MiB，实际安装还受板载 SPIFFS 可写空间限制。设备通过原 MQTT 契约上报，使用 QoS 1 和当前时间戳。
+加载规格为 `REEF_RGB565_V1`，`loaderVersion` 为 1。每个 ZIP 只有一个未压缩的 `reef.bin` 条目，包内以 `RAQ1` 开头。资源 ID 在设备上按十进制字符串保存，素材键取自包内。每个新包按下载原长限制在 2 MiB 以内，分区按实际写入量限制。串口下载日志中的 `bytes` 为收到的原包字节数，`stored` 为本机暂存字节数，`budget` 为本次暂存空间上限。设备通过原 MQTT 契约上报，使用 QoS 1 和当前时间戳。
 
 ## Cubee MQTT 接入
 

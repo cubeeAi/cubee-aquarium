@@ -53,7 +53,7 @@ deskbuddy_network::ConnectionState session;
 mqtt_protocol::MessageAssembler assembler;
 mqtt_protocol::CommandInbox commandInbox;
 std::deque<Incoming> incoming;
-std::atomic<bool> ready{false};
+std::atomic<bool> ready{false}, localReboot{false};
 unsigned sessionId = 0;
 unsigned sessionObserved = 0;
 bool started = false, wasOnline = false, timeService = false;
@@ -603,15 +603,21 @@ void reefMqttPrepare() {
   timeService = esp_netif_sntp_init(&timeConfig) == ESP_OK;
 }
 
+void reefRequestLocalReboot() {
+  localReboot = true;
+}
+
 void reefMqttTick(bool hasStationIp) {
-  if (identity.broker.empty()) return;
+  if (identity.broker.empty() && !localReboot) return;
   const uint64_t now = nowMs();
   bool shouldReboot = false;
   {
     std::lock_guard<std::mutex> guard(lock);
     shouldReboot = rebootDeadline && (rebootAcked || now >= rebootDeadline);
   }
-  if (shouldReboot) {
+  if (shouldReboot || localReboot) {
+    // esp_restart 会关闭 Wi-Fi，先由本任务停掉 MQTT，避免中断仍在接收的 TLS 连接。
+    if (started) stopClient();
     reef::farm::checkpoint();
     esp_restart();
   }

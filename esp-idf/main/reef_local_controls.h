@@ -82,14 +82,23 @@ void handleUart() {
     else if (command == "WIFI_SCAN") {
       const auto status = reefRequestScan();
       std::printf("PHONE_SCAN_REQUEST %s\n", esp_err_to_name(status));
-    } else if (command.compare(0, 12, "ASSET_PROBE ") == 0) {
+    } else if (command.compare(0, 12, "ASSET_PROBE ") == 0 ||
+               command.compare(0, 12, "SCENE_PROBE ") == 0) {
       const size_t sep = command.find(' ', 12);
       const char *error = sep == std::string::npos ? "BAD_PAYLOAD" :
-          reef::probeFishResource({command.substr(12, sep - 12), command.substr(sep + 1)});
+          reef::probeResource({command.substr(12, sep - 12), command.substr(sep + 1)}, command[0] == 'S');
       std::printf("PHONE_ASSET_PROBE %s\n", error ? error : "STARTED");
+    } else if (command == "COMPACT_FISH") {
+      const char *error = reef::compactFishCache();
+      std::printf("PHONE_COMPACT_FISH %s\n", error ? error : "STARTED");
     } else if (command == "REBOOT") {
-      reef::farm::checkpoint();
-      esp_restart();
+      if (networkReady) {
+        reefRequestLocalReboot();
+      } else {
+        // 纯离线模式没有网络任务，直接保存并重启。
+        reef::farm::checkpoint();
+        esp_restart();
+      }
     } else if (command == "RSSI" && networkReady) {
       wifi_sta_list_t stations = {};
       if (esp_wifi_ap_get_sta_list(&stations) != ESP_OK) continue;

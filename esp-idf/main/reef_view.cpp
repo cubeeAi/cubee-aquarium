@@ -145,7 +145,11 @@ bool selectWorld(const std::shared_ptr<const reef::Frame>&f,const std::shared_pt
     world=f;live=list;fishN=n;
     uint8_t styles[fishCount]{};uint16_t periods[fishCount]{};
     for(int i=0;i<n;i++){styles[i]=live[i]->info.motion;periods[i]=live[i]->info.period;}
-    for(auto &cache:fishCache)cache.slot=-1;
+    // 捞鱼后释放退出画面的纹理容量，留给后续素材下载的 TLS 缓冲。
+    for(int i=0;i<fishCount;i++){
+      if(i<n)fishCache[i].slot=-1;
+      else fishCache[i]=PoseCache{};
+    }
     lightKey[0]=lightKey[1]=-1;raster(s.edge,front);raster(s.cave,cave);
     ocean.start(esp_random(),s,n,styles,periods);
     for(const auto &p:f->objects)if(p.image.stream->info.seat==2){
@@ -181,32 +185,46 @@ bool prepareFish(const Body &b){
   }
   c.slot=b.slot;c.shade=shade;return true;
 }
-bool lightFrame(int key){
-  const int page=key%2;if(lightKey[page]==key)return true;
-  const auto &s=*world->background.stream;
-  uint8_t row[60];
-  std::fill_n(lit[page],15,0);
-  for(int y=0;y<120;y++){
-    if(!s.read(s.info.data+115200+key*7200+y*60,row,60))return false;
-    for(int x=0;x<120;x+=2)if(row[x/2])lit[page][y/8]|=1u<<(x/8);
+// 每块屏幕条带对应 8 行半分辨率水光。两个缓冲仅供 LCD 线程复用，
+// 同一条带内即使有多段脏区，也只读取一次当前帧和下一帧。
+constexpr int lightRow = side / 4, lightRows = band / 2;
+uint8_t lights[2][lightRows][lightRow];
+bool readLightBand(int key, int j, int page) {
+  const auto &s = *world->background.stream;
+  return s.read(s.info.data + 115200 + key * 7200 + j * sizeof(lights[page]),
+                lights[page], sizeof(lights[page]));
+}
+
+bool lightFrame(int key) {
+  const int page = key % 2;
+  if (lightKey[page] == key) return true;
+  lightKey[page] = -1;
+  for (int j = 0; j < side / band; ++j) {
+    if (!readLightBand(key, j, page)) return false;
+    uint16_t mask = 0;
+    for (const auto &row : lights[page])
+      for (int x = 0; x < lightRow; ++x)
+        if (row[x]) mask |= 1u << (x / 4);
+    lit[page][j] = mask;
   }
-  lightKey[page]=key;return true;
+  lightKey[page] = key;
+  return true;
 }
 // 颜色和透明度都从当前帧按行读取；奇数像素起点仍使用原始的高低半字节顺序。
 bool spriteLine(const reef::RaqStream &s,uint32_t base,int n,int index,int width,uint8_t *rgb,uint8_t *alpha){
   return s.read(base+2*index,rgb,2*width)&&s.read(base+2*n+index/2,alpha,(width+(index&1)+1)/2);
 }
-bool renderBand(const Picture &p,int top,int x0,int x1,uint16_t *dst){
+// 扫描线工作区只在合成时存在，避免 -O3 内联后叠加到启动和 Wi-Fi 初始化调用栈。
+[[gnu::noinline]] bool renderBand(const Picture &p,int top,int x0,int x1,uint16_t *dst){
   const auto &s=*world->background.stream;const auto &m=s.info;const int w=x1-x0;
   uint8_t rgb[480],aa[121];uint16_t original[240];
-  const int key=p.s.water/waterSteps,next=(key+1)%12,phase=p.s.water%waterSteps;
-  // 同一行水光覆盖物理屏的两行，无须把两张 7200 字节的关键帧常驻 RAM。
-  uint8_t lights[2][60];
+  const int phase=p.s.water%waterSteps;
+  const int j=top/band;
+  const uint16_t cols=(1u<<(x1/band))-(1u<<(x0/band));
+  const int page=(p.s.water/waterSteps)%2;
+  const bool current=(lit[page][j] & cols) && p.s.lightGain;
+  const bool next=phase && (lit[1-page][j] & cols) && p.s.lightGain;
   for(int y=top;y<top+band;y++){
-    if(!(y&1)){
-      const uint32_t base=m.data+115200+y/2*60;
-      if(!s.read(base+key*7200,lights[0],60)||!s.read(base+next*7200,lights[1],60))return false;
-    }
     auto *row=dst+(y-top)*w;
     if(!s.read(m.data+2*(y*240+x0),row,w*2))return false;
     memcpy(original,row,w*2);
@@ -258,9 +276,17 @@ bool renderBand(const Picture &p,int top,int x0,int x1,uint16_t *dst){
         }}
     };
     dots(p.s.food,p.s.nf,false);dots(p.s.bubbles,p.s.nb,true);
-    for(int x=x0;x<x1;x++){int i=x/2;
-      int k=(alpha4(lights[0],i)*(waterSteps-phase)+alpha4(lights[1],i)*phase)*p.s.lightGain;
-      if(k)row[x-x0]=blend(row[x-x0],m.lightColor,k,15*waterSteps*64);
+    // 条带边界按 16 像素对齐，一对相邻像素共享相同的半分辨率遮罩权重。
+    if (current || next) {
+      const int line = (y-top)/2;
+      for (int x=x0; x<x1; x+=2) {
+        const int a = current ? alpha4(lights[0][line],x/2) : 0;
+        const int b = next ? alpha4(lights[1][line],x/2) : 0;
+        const int k = (a*(waterSteps-phase) + b*phase)*p.s.lightGain;
+        if (!k) continue;
+        row[x-x0] = blend(row[x-x0],m.lightColor,k,15*waterSteps*64);
+        row[x+1-x0] = blend(row[x+1-x0],m.lightColor,k,15*waterSteps*64);
+      }
     }
     for(const auto &q:p.s.particles)if(q.alpha&&q.y==y&&q.x>=x0&&q.x<x1)row[q.x-x0]=blend(row[q.x-x0],0xd77e,q.alpha,255);
   }
@@ -312,15 +338,23 @@ extern "C" void app_main(){
     auto *v=f->background.stream->info.plant;
     if(shown&&previous.s.plant!=pic.s.plant)mark(grid,{v[0],v[1],v[0]+v[2],v[1]+v[3]});
     bool pending=false;int buf=0;
-    for(int j=0;j<15&&ok;j++)for(int i=0;i<15&&ok;){
-      if(!(grid[j]&(1u<<i))){i++;continue;}const int x=i*16;
-      while(i<15&&(grid[j]&(1u<<i)))++i;
-      const int right=i*16;
-      auto *pixels=strips[buf];ok=renderBand(pic,j*16,x,right,pixels);if(!ok)break;
-      for(int n=0;n<(right-x)*16;n++)pixels[n]=__builtin_bswap16(pixels[n]);
-      if(pending)ESP_ERROR_CHECK(xSemaphoreTake(done,pdMS_TO_TICKS(1000))?ESP_OK:ESP_ERR_TIMEOUT);
-      ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel,x,j*16,right,j*16+16,pixels));
-      pending=true;buf^=1;
+    for(int j=0;j<15&&ok;j++){
+      if (!grid[j]) continue;
+      if (pic.s.lightGain) {
+        if (grid[j] & lit[key%2][j]) ok = readLightBand(key,j,0);
+        if (ok && pic.s.water%waterSteps && (grid[j] & lit[1-key%2][j]))
+          ok = readLightBand((key+1)%waterKeys,j,1);
+      }
+      for(int i=0;i<15&&ok;){
+        if(!(grid[j]&(1u<<i))){i++;continue;}const int x=i*16;
+        while(i<15&&(grid[j]&(1u<<i)))++i;
+        const int right=i*16;
+        auto *pixels=strips[buf];ok=renderBand(pic,j*16,x,right,pixels);if(!ok)break;
+        for(int n=0;n<(right-x)*16;n++)pixels[n]=__builtin_bswap16(pixels[n]);
+        if(pending)ESP_ERROR_CHECK(xSemaphoreTake(done,pdMS_TO_TICKS(1000))?ESP_OK:ESP_ERR_TIMEOUT);
+        ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel,x,j*16,right,j*16+16,pixels));
+        pending=true;buf^=1;
+      }
     }
     if(pending)ESP_ERROR_CHECK(xSemaphoreTake(done,pdMS_TO_TICKS(1000))?ESP_OK:ESP_ERR_TIMEOUT);
     if(ok){
@@ -328,7 +362,9 @@ extern "C" void app_main(){
       shown=true;previous=pic;frames++;
     }else{printf("REEF_RENDER_READ_FAILED\n");shown=false;vTaskDelay(pdMS_TO_TICKS(250));}
     if(uint64_t(now)-report>=30000000){
-      printf("REEF_RUNTIME frames=%u us=%llu heap=%u\n",frames,(unsigned long long)(now-report),unsigned(esp_get_free_heap_size()));
+      printf("REEF_RUNTIME frames=%u us=%llu heap=%u stack_min=%u\n",frames,
+             (unsigned long long)(now-report),unsigned(esp_get_free_heap_size()),
+             unsigned(uxTaskGetStackHighWaterMark(nullptr)));
       report=now;frames=0;
     }
     int64_t spare=33333-(esp_timer_get_time()-now);

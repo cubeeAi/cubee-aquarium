@@ -12,3 +12,7 @@ project(cubee_aquarium)
 idf_component_get_property(reef_spiffs spiffs COMPONENT_DIR)
 set_property(SOURCE "${reef_spiffs}/spiffs_api.c" DIRECTORY "${reef_spiffs}"
              APPEND PROPERTY COMPILE_DEFINITIONS esp_partition_read=reef_spiffs_read)
+
+# 仅为本项目的 SPIFFS 回收器指定权重，保留 SDK 源文件及磁盘格式。
+set_property(SOURCE "${reef_spiffs}/spiffs/src/spiffs_gc.c" DIRECTORY "${reef_spiffs}"
+             APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_SOURCE_DIR}/main/reef_spiffs_gc.h")

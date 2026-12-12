@@ -10,6 +10,9 @@ inline constexpr int kReefWifiTxPower = 34;
 esp_err_t reefPrepareStation();
 esp_err_t reefRunStation();
 
+/** 网络任务已启动时接收串口重启请求，避免在显示线程操作 MQTT。 */
+void reefRequestLocalReboot();
+
 /** 已配置设备通过按键或平台指令短时开放配网。 */
 esp_err_t reefOpenProvisioning();
 bool reefProvisioningOpen();

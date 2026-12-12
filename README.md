@@ -19,7 +19,10 @@
 ```sh
 python3 scripts/build.py
 python3 tests/farm_runtime_test.py
+python3 tests/archive_test.py
 ```
+
+素材测试默认使用 9 个出厂包，可在命令后追加发布包目录，验证压缩、跨块读取、损坏和容量边界。
 
 主机测试使用 C/C++ 编译器，覆盖鱼场成长、重复命令、重连补报、重启和素材安装失败。固件构建和主机测试也在 [CI](.github/workflows/tests.yml) 运行。
 

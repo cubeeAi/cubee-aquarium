@@ -8,39 +8,51 @@ namespace reef {
 namespace {
 unsigned u16(const uint8_t *p){return unsigned(p[0])|(unsigned(p[1])<<8);}
 uint32_t u32(const uint8_t *p){return u16(p)|(uint32_t(u16(p+2))<<16);}
-bool take(FILE *f,void *buf,size_t n){return !n || fread(buf,1,n,f)==n;}
+// ZIP 内部的定位只使用未压缩偏移，目录和数据走同一个带边界检查的读取入口。
+struct Cursor { FILE *file; const Archive &archive; uint32_t pos = 0; };
+bool take(Cursor &f, void *buf, size_t n) {
+  if (!n) return true;
+  if (!f.archive.read(f.file, nullptr, f.pos, buf, n)) return false;
+  f.pos += n;
+  return true;
+}
 // 只接受一个未压缩的 reef.bin。中央目录、本地头和目录结束记录必须指向同一段字节。
-bool envelope(FILE *f,uint32_t &data,uint32_t &size,uint32_t &crc,uint32_t &total){
+bool envelope(Cursor &f,uint32_t &data,uint32_t &size,uint32_t &crc,uint32_t &total){
   uint8_t e[22],h[30],c[46],name[8];
-  if(!f || fseek(f,0,SEEK_END))return false;
-  long end=ftell(f);if(end<120||end>kPackageBytes)return false;total=end;
-  if(fseek(f,end-22,SEEK_SET)||!take(f,e,sizeof e)||u32(e)!=0x06054b50||u32(e+4)||
+  total=f.archive.size;if(total<120||total>kPackageBytes)return false;
+  f.pos=total-22;
+  if(!take(f,e,sizeof e)||u32(e)!=0x06054b50||u32(e+4)||
      u16(e+8)!=1||u16(e+10)!=1||u16(e+20)!=0)return false;
-  uint32_t dir=u32(e+16);if(dir>total-22||u32(e+12)!=total-22-dir||fseek(f,dir,SEEK_SET))return false;
+  uint32_t dir=u32(e+16);if(dir>total-22||u32(e+12)!=total-22-dir)return false;
+  f.pos=dir;
   if(!take(f,c,sizeof c)||u32(c)!=0x02014b50||u16(c+28)!=8||u16(c+34)||u32(c+42)||
      54u+u16(c+30)+u16(c+32)!=u32(e+12)||!take(f,name,8)||memcmp(name,"reef.bin",8))return false;
-  rewind(f);
+  f.pos=0;
   if(!take(f,h,sizeof h)||u32(h)!=0x04034b50||u16(h+26)!=8||!take(f,name,8)||memcmp(name,"reef.bin",8)||
      u16(h+6)&~0x800u||u16(h+8)||memcmp(h+6,c+8,20)!=0)return false;
   data=38+u16(h+28);size=u32(h+22);crc=u32(h+14);
-  return size==u32(h+18)&&data<=dir&&size==dir-data&&size>=12&&!fseek(f,data,SEEK_SET);
+  return size==u32(h+18)&&data<=dir&&size==dir-data&&size>=12;
 }
-bool polygon(FILE *f,std::vector<uint8_t>&points){
+bool polygon(Cursor &f,std::vector<uint8_t>&points){
   uint8_t n;if(!take(f,&n,1)||(n&&n<3))return false;
   points.resize(size_t(n)*2);
   return take(f,points.data(),points.size())&&std::all_of(points.begin(),points.end(),[](uint8_t v){return v<=240;});
 }
 }
 // 校验每一种资源的数据区域恰好填满条目，畸形包在改动安装记录前被拒绝。
-bool inspectRaq(FILE *f,Raq &r,bool checkCrc){
+static bool parse(FILE *file, Archive &archive, Raq &r, bool checkCrc) {
+  if (!archive.open(file)) return false;
+  Cursor f{file,archive};
   uint32_t begin,len,crc;if(!envelope(f,begin,len,crc,r.zipSize))return false;
   if(checkCrc){
-    uint8_t block[1024];uint32_t sum=0;
-    for(uint32_t pos=0;pos<len;){size_t n=std::min<uint32_t>(len-pos,sizeof block);
+    f.pos=begin;
+    uint8_t block[kArchiveBlock];uint32_t sum=0;
+    for(uint32_t pos=0;pos<len;){size_t n=std::min<uint32_t>(len-pos,sizeof block-f.pos%sizeof block);
       if(!take(f,block,n))return false;
       sum=esp_rom_crc32_le(sum,block,n);pos+=n;}
-    if(sum!=crc||fseek(f,begin,SEEK_SET))return false;
+    if(sum!=crc)return false;
   }
+  f.pos=begin;
   uint8_t h[8];if(!take(f,h,8)||memcmp(h,"RAQ1",4)||h[4]<1||h[4]>3||h[5]<9||h[5]>80||u16(h+6))return false;
   r.kind=h[4];r.key.resize(h[5]);if(!take(f,r.key.data(),r.key.size())||!validKey(r.key)||r.key.rfind("reef-v2-",0)!=0)return false;
   uint32_t pixels=0;
@@ -62,14 +74,17 @@ bool inspectRaq(FILE *f,Raq &r,bool checkCrc){
     r.particlePeriod=u16(h);if((r.particles[0]&&!r.particlePeriod)||!polygon(f,r.edge)||!polygon(f,r.cave))return false;
     r.width=r.height=240;pixels=115200+86400+12u*p[2]*p[3]*5/2;
   }
-  long at=ftell(f);if(at<0||uint32_t(at)>begin+len||pixels!=begin+len-at)return false;
+  const uint32_t at=f.pos;if(at>begin+len||pixels!=begin+len-at)return false;
   r.data=at;return true;
+}
+bool inspectRaq(FILE *file, Raq &r, bool checkCrc) {
+  Archive archive;
+  return parse(file, archive, r, checkCrc);
 }
 extern "C" void *reefOpenPages(const char*,size_t);
 extern "C" void reefClosePages(void*);
-extern "C" bool reefReadPages(void*,size_t,void*,size_t);
 RaqStream::~RaqStream(){if(pages)reefClosePages(pages);}
-bool RaqStream::read(uint32_t offset,void *dst,size_t size)const{return reefReadPages(pages,offset,dst,size);}
+bool RaqStream::read(uint32_t offset,void *dst,size_t size)const{return archive.read(nullptr,pages,offset,dst,size);}
 std::shared_ptr<const RaqStream> openRaq(const std::string &path){
   // 当前布局、候选布局和同种鱼共享页表。弱引用随最后一个画面释放。
   static std::mutex lock;static std::vector<std::pair<std::string,std::weak_ptr<const RaqStream>>> entries;
@@ -78,9 +93,9 @@ std::shared_ptr<const RaqStream> openRaq(const std::string &path){
     if(!live)i=entries.erase(i);else{if(i->first==path)return live;++i;}}
   auto asset=std::make_shared<RaqStream>();
   std::unique_ptr<FILE,decltype(&fclose)> file(fopen(path.c_str(),"rb"),fclose);
-  if(!file||!inspectRaq(file.get(),asset->info,false))return {};
+  if(!file||!parse(file.get(),asset->archive,asset->info,false))return {};
   asset->id=path.substr(6,path.size()-10);
-  file.reset();asset->pages=reefOpenPages(path.c_str()+5,asset->info.zipSize);
+  file.reset();asset->pages=reefOpenPages(path.c_str()+5,asset->archive.stored);
   if(!asset->pages)return {};
   entries.emplace_back(path,asset);return asset;
 }

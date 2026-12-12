@@ -1,4 +1,5 @@
 #pragma once
+#include "reef_archive.h"
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -21,6 +22,7 @@ struct Raq {
 bool inspectRaq(FILE *f,Raq &out,bool checkCrc);
 struct RaqStream {
   Raq info;
+  Archive archive;
   std::string id;
   void *pages=nullptr;
   ~RaqStream();

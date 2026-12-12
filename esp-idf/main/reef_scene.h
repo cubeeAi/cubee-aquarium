@@ -74,8 +74,11 @@ void clearProgress(const SceneProgress &sent);
 std::shared_ptr<const FishSprite> loadFishSprite(const Ref &resource);
 const char *submitFishSprite(const std::string &id, const Ref &resource);
 
+// 串口按需将闲置的原版鱼包无损压缩，正在使用的鱼包留待空闲时再处理。
+const char *compactFishCache();
+
 // 串口用同一取址和下载链探测发布产物。结果只写串口，临时包不入库。
-const char *probeFishResource(const Ref &resource);
+const char *probeResource(const Ref &resource, bool scene);
 
 // 请求达到发送时间时返回同一个 reqId 的重试报文；只消费完全匹配的响应。
 std::string lookupMessage(uint64_t now);

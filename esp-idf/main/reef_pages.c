@@ -75,3 +75,43 @@ void reefClosePages(void *handle){
     FilePages *file=handle;
     if(file){SPIFFS_close(atlas_fs,file->fd);free(file);}
 }
+
+// SPIFFS_info 的剩余量包含尚未擦除的已删除页。下载前在任务上下文分次回收，
+// max_free_pages 为零时只处理整块都是已删除页的块，不动活跃数据或空白块。
+void reefReclaimDeletedBlocks(void) {
+    if (!atlas_fs) return;
+    for (uint32_t i = 0; i < atlas_fs->block_count; ++i) {
+        const s32_t status = SPIFFS_gc_quick(atlas_fs, 0);
+        if (status == SPIFFS_ERR_NO_DELETED_BLOCKS) break;
+        if (status != SPIFFS_OK) {
+            ESP_LOGW("reef_storage", "cache reclaim failed status=%d", (int)status);
+            break;
+        }
+    }
+
+    // 空间统计包含散落在有效文件之间的已删页。首份副本写入前需留出数据页和索引的
+    // 工作空间。SPIFFS_gc 在卷锁内更新活跃页表，仅在可直接分配的页不足时整理混合块。
+    // 按 16 个块限制目标，每轮最多处理 CONFIG_SPIFFS_GC_MAX_RUNS 个块，无进展即停止。
+    const uint32_t per_block = SPIFFS_PAGES_PER_BLOCK(atlas_fs) - SPIFFS_OBJ_LOOKUP_PAGES(atlas_fs);
+    const uint32_t usable = (atlas_fs->block_count - 2) * per_block;
+    int32_t previous = -1;
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+        SPIFFS_LOCK(atlas_fs);
+        const int32_t available = (int32_t)usable - (int32_t)atlas_fs->stats_p_allocated;
+        const int32_t deleted = atlas_fs->stats_p_deleted;
+        const int32_t blocks = atlas_fs->free_blocks;
+        SPIFFS_UNLOCK(atlas_fs);
+        const int32_t ready = available - deleted;
+        const int32_t goal = available < (int32_t)(16 * per_block) ? available : (int32_t)(16 * per_block);
+        ESP_LOGI("reef_storage", "cache free_blocks=%d ready_pages=%d deleted_pages=%d",
+                 (int)blocks, (int)ready, (int)deleted);
+        if (!deleted || goal <= 0 || (ready >= goal && blocks > 3) || (attempt && ready <= previous)) break;
+        previous = ready;
+        const s32_t status = SPIFFS_gc(atlas_fs, goal * SPIFFS_DATA_PAGE_SIZE(atlas_fs));
+        if (status == SPIFFS_OK) break;
+        if (status != SPIFFS_ERR_FULL) {
+            ESP_LOGW("reef_storage", "cache compact failed status=%d", (int)status);
+            break;
+        }
+    }
+}
