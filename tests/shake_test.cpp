@@ -1,0 +1,146 @@
+// 主机回归：直接链接生产游动代码，模拟不同方向的传感器读数和显示帧率。
+#include "reef_shake.h"
+#include "reef_ocean.h"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+
+using namespace m2;
+
+// 静止、缓慢翻转和单次撞击均不应受惊。覆盖毫秒计数回绕、断采和停摇复位。
+static void detection() {
+    for (const uint32_t dt : {33u, 40u, 52u}) {
+        ShakeDetector detector;
+        uint32_t t=std::numeric_limits<uint32_t>::max()-2150;
+        for (int n=0;n<55;n++,t+=dt) {
+            const float a=n*.012f;
+            assert(!detector.update(t,int16_t(8192*std::sin(a)),0,int16_t(8192*std::cos(a))));
+        }
+        assert(!detector.update(t,32000,-11000,900));
+        for (int n=0;n<30;n++) {
+            t+=dt;
+            assert(!detector.update(t,0,0,8192));
+        }
+        for (int axis=0;axis<3;++axis) {
+            bool active=false;
+            for (unsigned ms=0;ms<2400;ms+=dt) {
+                int16_t v[3]={0,0,8192};
+                v[axis]+=int16_t((axis==1?1300:4500)*std::sin(ms*.020f));
+                t+=dt;
+                active=detector.update(t,v[0],v[1],v[2]);
+                if(ms<300)assert(!active);
+                if(ms>=850)assert(active);
+            }
+            assert(active && detector.events()==unsigned(axis+1));
+            for(int n=0;n<21;n++){t+=dt;active=detector.update(t,0,0,8192);}
+            assert(!active);
+        }
+        t+=600;
+        assert(!detector.update(t,0,0,-8192));
+    }
+}
+
+// 合成两次带回弹的短冲击。覆盖时间窗边界、冷却、断采、计时回绕和转入摇晃。
+static void tapping() {
+    for (int gap : {0, 80, 100, 220, 500, 502}) {
+        TapDetector tap;
+        unsigned feeds=0;
+        const uint32_t start=std::numeric_limits<uint32_t>::max()-240;
+        for (int ms=0; ms<=1500; ms+=2) {
+            const int d = ms-60;
+            const bool hit = d==0 || d==2 || d==10 || d==gap || d==gap+2 || d==gap+10;
+            if (tap.update(start+ms,hit ? 1800 : 10,false)) {
+                assert(ms==60+gap+320);
+                ++feeds;
+            }
+        }
+        assert(feeds==unsigned(gap>=100 && gap<=500));
+    }
+    TapDetector recovering, broken, repeated;
+    unsigned feeds=0;
+    for (uint32_t ms=0; ms<3200; ms+=2) {
+        const bool hit = ms==80 || ms==280 || ms==720 || ms==920 || ms==2100 || ms==2300;
+        if (repeated.update(ms,hit ? 2200 : 12,false)) ++feeds;
+        assert(!recovering.update(ms,hit ? 2200 : 12,ms>=420 && ms<=1100));
+        if (ms<1000 && (ms<110 || ms>180))
+            assert(!broken.update(ms,ms==80 || ms==280 ? 2200 : 12,false));
+    }
+    assert(feeds==2);
+    // 摇晃刚开始便伴有两次撞击时，后续的受惊状态必须撤销待决投喂。
+    TapDetector tap;
+    ShakeDetector shake;
+    bool active=false;
+    int prev=0;
+    for (uint32_t ms=0; ms<2800; ms+=2) {
+        const int x=ms<1700 ? int(5500*std::sin(ms*.025f)) : 0;
+        if (ms%32==0) active=shake.update(ms,x,0,8192);
+        assert(!tap.update(ms,ms==60 || ms==240 ? 3000 : std::abs(x-prev),active));
+        prev=x;
+    }
+    assert(shake.events()==1);
+}
+
+// 按鱼的稳定编号追踪位移，不能把景深排序变化算作游速。
+static float travel(Ocean &o, int frames) {
+    float total=0;
+    Scene last=o.scene();
+    for(int n=0;n<frames;n++) {
+        o.advance(1.f/30);
+        const Scene cur=o.scene();
+        for(int i=0;i<o.count();i++) {
+            const Body &b=cur.fish[i];
+            assert(b.x>=40 && b.x<=2350 && b.y>=25 && b.y<=2370 && b.slot<12);
+            for(int j=0;j<o.count();j++)if(last.fish[j].id==b.id)
+                total+=std::hypot(float(b.x-last.fish[j].x),float(b.y-last.fish[j].y))*.1f;
+        }
+        last=cur;
+    }
+    return total*30.f/(frames*o.count());
+}
+
+int main(){
+    detection();
+    tapping();
+    reef::Raq w{};
+    w.period=3000;w.slow=1800;w.gain=20;
+    for(auto &l:w.lanes){l[0]=120;l[1]=112;l[2]=90;l[3]=70;l[4]=32;}
+    const uint8_t styles[]={0,1,2,0,1,2};
+    const uint16_t periods[]={700,760,820,870,910,940};
+    Ocean o;
+    o.start(1,w,0,styles,periods);
+    o.setShaking(true);o.advance(.5f);o.setShaking(false);
+    assert(o.count()==0);
+    // 检查投食后颗粒进入实际渲染场景，且至少有一条鱼追上并吞食。
+    o.start(1,w,6,styles,periods);
+    o.feed();
+    assert(o.foodVisible() && o.scene().nf==12);
+    travel(o,480);
+    unsigned eaten=0;
+    for(int i=0;i<6;++i)eaten+=o.eaten(i);
+    assert(eaten>0 && !o.foodVisible());
+    std::printf("double tap OK, pellets eaten=%u/12\n",eaten);
+    float base=0,run=0,rest=0;
+    for(unsigned seed=1;seed<=24;++seed){
+        o.start(seed,w,6,styles,periods);
+        base+=travel(o,120);
+        o.feed();
+        const auto before=o.scene();
+        o.setShaking(true);
+        o.setShaking(true);
+        o.advance(.42f);
+        const auto burst=o.scene();
+        int left=0,right=0,up=0,down=0;
+        for(const auto &a:before.fish)for(const auto &b:burst.fish)if(a.id==b.id){
+            left+=b.x<a.x-35;right+=b.x>a.x+35;up+=b.y<a.y-35;down+=b.y>a.y+35;
+        }
+        assert((left&&right)||(up&&down));
+        run+=travel(o,100);
+        for(int id=0;id<6;id++)assert(!o.eaten(id));
+        o.setShaking(false);
+        travel(o,420);
+        rest+=travel(o,150);
+    }
+    std::printf("mean px/s before=%.1f escape=%.1f recovered=%.1f\n",base/24,run/24,rest/24);
+    assert(run>base*2 && run>rest*2);
+}

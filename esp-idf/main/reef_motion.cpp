@@ -1,0 +1,171 @@
+#include "reef_shake.h"
+#include <algorithm>
+#include <cmath>
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/i2c_master.h"
+#include "esp_log.h"
+
+namespace m2 {
+namespace {
+constexpr char tag[] = "reef_imu";
+constexpr int timeoutMs = 8;
+i2c_master_bus_handle_t bus = nullptr;
+i2c_master_dev_handle_t imu = nullptr;
+// 采样任务独占 I2C。临界区只交换小型快照，不做总线读写或打印。
+portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+struct Snapshot {
+    Motion motion;
+    bool ready=false;
+    int16_t axes[3]{};
+    uint32_t samples=0, turns=0, events=0, taps=0, doubles=0, feedAt=0;
+    int impulse=0;
+    float peak=0;
+} state;
+
+// 初始化失败或连续读错时停用体感，其他鱼缸功能继续运行。
+void disableMotion(esp_err_t err) {
+    portENTER_CRITICAL(&lock);
+    state.ready = false;
+    state.motion = {};
+    portEXIT_CRITICAL(&lock);
+    ESP_LOGW(tag, "motion disabled: %s", esp_err_to_name(err));
+    if (imu) {
+        if (i2c_master_bus_rm_device(imu) != ESP_OK) {
+            ESP_LOGW(tag, "failed to release sensor");
+            return;
+        }
+        imu = nullptr;
+    }
+    if (bus && i2c_del_master_bus(bus) != ESP_OK) ESP_LOGW(tag, "failed to release bus");
+    bus = nullptr;
+}
+
+// 载板上已有 2.2k 上拉。只开加速度计，摇晃和敲击共用同一组三轴读数。
+esp_err_t configure() {
+    i2c_master_bus_config_t cfg{};
+    cfg.i2c_port = I2C_NUM_0;
+    cfg.sda_io_num = GPIO_NUM_2;
+    cfg.scl_io_num = GPIO_NUM_8;
+    cfg.clk_source = I2C_CLK_SRC_DEFAULT;
+    cfg.glitch_ignore_cnt = 7;
+    esp_err_t rc = i2c_new_master_bus(&cfg, &bus);
+    if (rc != ESP_OK) return rc;
+    i2c_device_config_t dev{};
+    dev.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+    dev.device_address = 0x6a;
+    dev.scl_speed_hz = 400000;
+    rc = i2c_master_probe(bus, dev.device_address, timeoutMs);
+    if (rc != ESP_OK) return rc;
+    rc = i2c_master_bus_add_device(bus, &dev, &imu);
+    if (rc != ESP_OK) return rc;
+    const uint8_t reg = 0;
+    uint8_t who = 0;
+    rc = i2c_master_transmit_receive(imu, &reg, 1, &who, 1, timeoutMs);
+    if (rc != ESP_OK) return rc;
+    if (who != 0x05) return ESP_ERR_INVALID_RESPONSE;
+    // 先停采，设地址递增、小端、±4g / 500Hz，最后只打开加速度计。
+    constexpr uint8_t setup[][2] = {{0x08,0}, {0x02,0x40}, {0x03,0x14}, {0x08,1}};
+    for (const auto &pair : setup) {
+        rc = i2c_master_transmit(imu, pair, sizeof(pair), timeoutMs);
+        if (rc != ESP_OK) return rc;
+    }
+    return ESP_OK;
+}
+
+// 短促的敲击可能完全落在两帧之间。每 2 毫秒读取一次，摇晃按原来的帧率量级取样。
+// 遇到 I2C 阻塞或调度延迟时跳过错失的周期，避免连续补读同一份数据。
+void sampleMotion(void *) {
+    ShakeDetector detector;
+    TapDetector tap;
+    uint32_t sampledAt = 0;
+    int16_t axes[3]{};
+    unsigned failures = 0;
+    bool shaking = false;
+    TickType_t wake = xTaskGetTickCount();
+    constexpr TickType_t period = pdMS_TO_TICKS(2);
+    static_assert(period > 0, "LC3 needs a 2 ms sampling period");
+    for (;;) {
+        if (xTaskDelayUntil(&wake, period) == pdFALSE) wake = xTaskGetTickCount();
+        constexpr uint8_t start = 0x35;
+        uint8_t raw[6];
+        const esp_err_t rc = i2c_master_transmit_receive(imu, &start, 1, raw, sizeof(raw), timeoutMs);
+        if (rc != ESP_OK) {
+            if (++failures < 3) continue;
+            disableMotion(rc);
+            break;
+        }
+        failures = 0;
+        const uint32_t now = esp_timer_get_time()/1000;
+        int delta = 0;
+        for (int i=0; i<3; ++i) {
+            const int16_t value = int16_t(raw[2*i] | (uint16_t(raw[2*i+1]) << 8));
+            delta = std::max(delta, std::abs(int(value)-axes[i]));
+            axes[i] = value;
+        }
+        if (now - sampledAt >= 32) {
+            sampledAt = now;
+            const bool active = detector.update(now, axes[0], axes[1], axes[2]);
+            if (active != shaking) ESP_LOGI(tag, "shake=%d", int(active));
+            shaking = active;
+        }
+        const bool feed = tap.update(now, delta, shaking);
+        const float peak = detector.takePeak();
+        portENTER_CRITICAL(&lock);
+        if (state.samples) state.impulse = std::max(state.impulse, delta);
+        ++state.samples;
+        std::copy_n(axes, 3, state.axes);
+        state.peak = std::max(state.peak, peak);
+        state.turns = detector.reversals();
+        state.events = detector.events();
+        state.taps = tap.taps();
+        state.motion.shaking = shaking;
+        if (shaking) state.motion.feed = false;
+        if (feed) {
+            ++state.doubles;
+            state.motion.feed = true;
+            state.feedAt = now;
+        }
+        portEXIT_CRITICAL(&lock);
+    }
+    vTaskDelete(nullptr);
+}
+}  // namespace
+
+void initMotion() {
+    const esp_err_t rc = configure();
+    if (rc != ESP_OK) { disableMotion(rc); return; }
+    state.ready = true;
+    if (xTaskCreate(sampleMotion, "reef_imu", 4096, nullptr, 3, nullptr) != pdPASS) {
+        disableMotion(ESP_ERR_NO_MEM);
+        return;
+    }
+    ESP_LOGI(tag, "QMI8658C ready WHO_AM_I=0x05 tap=on");
+}
+
+// 丢弃换景或长时间阻塞期间积压的敲击，事件只允许消费一次。
+Motion takeMotion() {
+    portENTER_CRITICAL(&lock);
+    Motion result = state.motion;
+    const uint32_t at = state.feedAt;
+    state.motion.feed = false;
+    portEXIT_CRITICAL(&lock);
+    if (result.feed && uint32_t(esp_timer_get_time()/1000) - at > 200) result.feed = false;
+    return result;
+}
+
+// 串口按需读取两次查询之间的重力偏移峰值和瞬时冲击峰值，单位均为 mg。
+void reportMotion() {
+    portENTER_CRITICAL(&lock);
+    const Snapshot s = state;
+    state.peak = 0;
+    state.impulse = 0;
+    portEXIT_CRITICAL(&lock);
+    ESP_LOGI(tag, "ready=%d samples=%u xyz=%d,%d,%d peak_mg=%d turns=%u events=%u active=%d "
+             "impulse_mg=%d taps=%u doubles=%u",
+             int(s.ready), unsigned(s.samples), int(s.axes[0]), int(s.axes[1]), int(s.axes[2]),
+             int(std::sqrt(s.peak)*1000.f/8192.f), unsigned(s.turns), unsigned(s.events),
+             int(s.motion.shaking), s.impulse*1000/8192, unsigned(s.taps), unsigned(s.doubles));
+}
+}  // namespace m2

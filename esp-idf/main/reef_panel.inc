@@ -12,6 +12,17 @@
 #include <algorithm>
 
 namespace {
+// LC3 转接板使用 J3 的 3～7 脚，背光常接 3.3 V。两个板型共用屏幕初始化序列。
+#if CONFIG_IDF_TARGET_ESP32S3
+constexpr int kPanelClock = 7, kPanelMosi = 9, kPanelReset = 4, kPanelDc = 5, kPanelCs = 6;
+constexpr bool kPanelReverseAxes = false;
+#elif CONFIG_IDF_TARGET_ESP32
+constexpr int kPanelClock = 18, kPanelMosi = 23, kPanelReset = 26, kPanelDc = 25, kPanelCs = 27;
+constexpr bool kPanelReverseAxes = true;
+#else
+#error "Unsupported aquarium board"
+#endif
+
 // 两块条带交替使用，单次仅提交一笔 DMA；CPU 可以同时绘制下一条。
 DMA_ATTR uint16_t strips[2][m2::side * m2::band];
 SemaphoreHandle_t done;
@@ -22,21 +33,23 @@ bool transferDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, voi
 }
 esp_lcd_panel_handle_t startPanel() {
     done=xSemaphoreCreateBinary(); ESP_ERROR_CHECK(done ? ESP_OK : ESP_ERR_NO_MEM);
-    spi_bus_config_t bus{}; bus.sclk_io_num=18; bus.mosi_io_num=23; bus.miso_io_num=-1;
+    spi_bus_config_t bus{}; bus.sclk_io_num=kPanelClock; bus.mosi_io_num=kPanelMosi; bus.miso_io_num=-1;
     bus.quadwp_io_num=-1; bus.quadhd_io_num=-1; bus.max_transfer_sz=sizeof(strips[0]);
     ESP_ERROR_CHECK(spi_bus_initialize(SPI3_HOST,&bus,SPI_DMA_CH_AUTO));
-    esp_lcd_panel_io_spi_config_t ioCfg{}; ioCfg.cs_gpio_num=27; ioCfg.dc_gpio_num=25;
+    esp_lcd_panel_io_spi_config_t ioCfg{}; ioCfg.cs_gpio_num=kPanelCs; ioCfg.dc_gpio_num=kPanelDc;
     ioCfg.pclk_hz=26666666; ioCfg.trans_queue_depth=1; ioCfg.lcd_cmd_bits=8; ioCfg.lcd_param_bits=8;
     esp_lcd_panel_io_handle_t io{};
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(SPI3_HOST,&ioCfg,&io));
     const esp_lcd_panel_io_callbacks_t cb={transferDone};
     ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(io,&cb,nullptr));
-    esp_lcd_panel_dev_config_t cfg{}; cfg.reset_gpio_num=26; cfg.rgb_ele_order=LCD_RGB_ELEMENT_ORDER_RGB;
+    esp_lcd_panel_dev_config_t cfg{}; cfg.reset_gpio_num=kPanelReset; cfg.rgb_ele_order=LCD_RGB_ELEMENT_ORDER_RGB;
     cfg.data_endian=LCD_RGB_DATA_ENDIAN_BIG; cfg.bits_per_pixel=16;
     esp_lcd_panel_handle_t lcd{}; ESP_ERROR_CHECK(esp_lcd_new_panel_st7789(io,&cfg,&lcd));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(lcd)); ESP_ERROR_CHECK(esp_lcd_panel_init(lcd));
-    ESP_ERROR_CHECK(esp_lcd_panel_mirror(lcd,true,true));
-    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(lcd,0,80)); ESP_ERROR_CHECK(esp_lcd_panel_invert_color(lcd,true));
+    // LC3 相对经典板旋转 180°。ST7789 有 320 行，双轴反向时可视窗口从第 80 行开始。
+    ESP_ERROR_CHECK(esp_lcd_panel_mirror(lcd,kPanelReverseAxes,kPanelReverseAxes));
+    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(lcd,0,kPanelReverseAxes ? 80 : 0));
+    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(lcd,true));
     return lcd;
 }
 }

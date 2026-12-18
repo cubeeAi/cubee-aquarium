@@ -1,9 +1,17 @@
 #include "reef_ocean.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "reef_shake.h"
+#endif
 #include "reef_farm.h"
 #include "reef_network.h"
 #include "reef_http.h"
 #include "driver/gpio.h"
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#else
 #include "driver/uart.h"
+#endif
 #include "esp_wifi.h"
 #include "esp_random.h"
 #include "nvs_flash.h"
@@ -304,6 +312,9 @@ void logDisplay(){
 extern "C" void app_main(){
   setvbuf(stdout,nullptr,_IONBF,0);reefMapVolume();
   auto panel=startPanel();setupLocalControls();reef::prepare();reef::farm::prepare();
+#if CONFIG_IDF_TARGET_ESP32S3
+  initMotion();
+#endif
   static Picture previous{},pic{};bool shown=false;
   uint64_t last=esp_timer_get_time(),report=last,lastFeed=0,lastEpoch=0;unsigned frames=0;
   for(;;){
@@ -316,6 +327,15 @@ extern "C" void app_main(){
       lastEpoch=farm->epoch;lastFeed=farm->feeding.id;
       if(lastFeed&&uint64_t(now/1000)>=farm->feeding.atMs&&uint64_t(now/1000)-farm->feeding.atMs<2000)ocean.feed();
     }
+#if CONFIG_IDF_TARGET_ESP32S3
+    // 敲击仅驱动本机动画。正式喂养已有食物时优先播完，空缸不撒粮。
+    const Motion motion=takeMotion();
+    ocean.setShaking(motion.shaking);
+    if(motion.feed && fishN && !ocean.foodVisible()){
+      ocean.feed();
+      printf("REEF_TAP_FEED fish=%d\n",fishN);
+    }
+#endif
     ocean.advance(std::min(.5f,float(now-last)/1000000.f));last=now;
     pic.s=ocean.scene();int key=pic.s.water/waterSteps;
     bool ok=lightFrame(key)&&lightFrame((key+1)%12);

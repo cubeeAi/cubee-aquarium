@@ -1,50 +1,66 @@
 // 屏幕任务负责 BOOT 按键、无线电启动保护与本地 UART 诊断。
 nvs_handle_t reefStorage = 0;
-uint32_t radioStarted = 0, buttonSince = 0;
-bool networkReady = false, networkWanted = false, radioTrial = false;
+// 0 为正常冷启动，1 兼容旧固件的试启动标记。只有真正尝试启动时才提高退避档位。
+constexpr uint32_t kRadioWaitMs[] = {2500, 30000, 60000, 120000, 300000};
+constexpr uint8_t kLastRadioTrial = sizeof(kRadioWaitMs) / sizeof(kRadioWaitMs[0]) - 1;
+constexpr uint32_t kRadioStableMs = 20000;
+uint8_t radioTrial = 0;
+uint32_t radioSince = 0, buttonSince = 0;
+bool networkReady = false, networkWanted = false;
 bool uartReady = false;
 std::string serialCommand;
 
-bool saveFlag(const char *key, bool value) {
-  esp_err_t err = nvs_set_u8(reefStorage, key, value ? 1 : 0);
+// 在打开无线电前持久化本次档位，保护期内复位后按同一档位等待。
+bool saveRadioValue(const char *key, uint8_t value) {
+  esp_err_t err = nvs_set_u8(reefStorage, key, value);
   if (err == ESP_OK) err = nvs_commit(reefStorage);
   if (err != ESP_OK) std::printf("PHONE_FLAG_WRITE_FAILED %s %s\n", key, esp_err_to_name(err));
   return err == ESP_OK;
 }
 
-bool readFlag(const char *key, bool fallback) {
+// 新板没有标记，读取异常时按保护模式延后启动。
+uint8_t readRadioValue(const char *key, uint8_t fallback) {
   uint8_t value = 0;
-  return nvs_get_u8(reefStorage, key, &value) == ESP_OK ? value != 0 : fallback;
+  const esp_err_t err = nvs_get_u8(reefStorage, key, &value);
+  if (err == ESP_OK) return value;
+  if (err == ESP_ERR_NVS_NOT_FOUND) return fallback;
+  std::printf("PHONE_FLAG_READ_FAILED %s %s\n", key, esp_err_to_name(err));
+  return 1;
 }
 
-/** 先记录启动试验标记，使意外复位后可以退回为离线鱼缸。 */
+/** 仅驱动初始化阶段在这里重试。任务创建后，STA 和 MQTT 交给现有网络任务恢复。 */
 void beginRadio() {
   networkWanted = false;
-  if (networkReady || !reefStorage) return;
-  if (!saveFlag("radioTrial", true)) return;
-  saveFlag("wifiEnabled", true);
-  radioTrial = true;
-  std::printf("PHONE_RADIO_START brownout_protection=enabled\n");
+  if (radioTrial < kLastRadioTrial) ++radioTrial;
+  radioSince = nowMs();
+  if (!saveRadioValue("radioTrial", radioTrial)) return;
+  std::printf("PHONE_RADIO_START brownout_protection=enabled trial=%u\n", unsigned(radioTrial));
   const esp_err_t err = reefStartNetwork();
+  radioSince = nowMs();
   if (err != ESP_OK) {
-    saveFlag("wifiEnabled", false);
-    saveFlag("radioTrial", false);
-    radioTrial = false;
-    std::printf("PHONE_RADIO_FAILED aquarium_only=1 %s\n", esp_err_to_name(err));
+    std::printf("PHONE_RADIO_FAILED aquarium_only=1 %s retry_ms=%lu\n", esp_err_to_name(err),
+                static_cast<unsigned long>(kRadioWaitMs[radioTrial]));
     return;
   }
   networkReady = true;
-  radioStarted = nowMs();
 }
 
-/** 初始化本地控制和 NVS，恢复无线电开关与上次启动试验状态。 */
+/** 加载保护档位；已在旧版保护模式中关掉 Wi-Fi 的设备也能自动恢复。 */
 void setupLocalControls() {
   gpio_config_t boot = {};
   boot.pin_bit_mask = 1ULL << GPIO_NUM_0;
   boot.mode = GPIO_MODE_INPUT;
   boot.pull_up_en = GPIO_PULLUP_ENABLE;
   ESP_ERROR_CHECK(gpio_config(&boot));
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+  // USB 非阻塞接收依赖驱动的 RX 环形缓冲，发送和接收共享同一驱动。
+  usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+  cfg.tx_buffer_size = 2048;
+  uartReady = usb_serial_jtag_driver_install(&cfg) == ESP_OK;
+  if (uartReady) usb_serial_jtag_vfs_use_driver();
+#else
   uartReady = uart_driver_install(UART_NUM_0, 256, 0, 0, nullptr, 0) == ESP_OK;
+#endif
   if (!uartReady) std::printf("PHONE_UART_DIAGNOSTICS_UNAVAILABLE\n");
 
   esp_err_t err = nvs_flash_init();
@@ -53,19 +69,25 @@ void setupLocalControls() {
     std::printf("PHONE_STORAGE_UNAVAILABLE aquarium_only=1 %s\n", esp_err_to_name(err));
     return;
   }
-  if (readFlag("radioTrial", false)) {
-    saveFlag("wifiEnabled", false);
-    saveFlag("radioTrial", false);
-    std::printf("PHONE_SAFE_FALLBACK aquarium_only=1 hold_BOOT_2_seconds_to_retry\n");
+  radioTrial = std::min(readRadioValue("radioTrial", 0), kLastRadioTrial);
+  // 旧版只有启动失败和保护复位会写 wifiEnabled=0。
+  if (!radioTrial && !readRadioValue("wifiEnabled", 1)) radioTrial = 1;
+  if (radioTrial) {
+    radioSince = nowMs();
+    std::printf("PHONE_SAFE_FALLBACK aquarium_only=1 retry_ms=%lu reset_reason=%d\n",
+                static_cast<unsigned long>(kRadioWaitMs[radioTrial]), int(esp_reset_reason()));
   }
-  networkWanted = readFlag("wifiEnabled", true);
 }
 
 /** 保留原来可用于实板定位的 UART 命令，每帧最多处理 120 个字符。 */
 void handleUart() {
   if (!uartReady) return;
   uint8_t input[120];
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+  const int bytes = usb_serial_jtag_read_bytes(input, sizeof input, 0);
+#else
   const int bytes = uart_read_bytes(UART_NUM_0, input, sizeof input, 0);
+#endif
   for (int i = 0; i < bytes; ++i) {
     const char c = input[i];
     if (c != '\n') {
@@ -77,6 +99,9 @@ void handleUart() {
     const auto command = start == std::string::npos ? std::string{} : serialCommand.substr(start, end - start + 1);
     serialCommand.clear();
     if (command == "WIFI_ON") networkWanted = true;
+#if CONFIG_IDF_TARGET_ESP32S3
+    else if (command == "IMU_STATE") reportMotion();
+#endif
     else if (command == "NET_STATE" || command == "STATE")
       std::printf("PHONE_NETWORK %s\n", reefNetworkStatus().c_str());
     else if (command == "WIFI_SCAN") {
@@ -110,10 +135,18 @@ void handleUart() {
 
 /** 无线电稳定 20 秒后解除启动保护，BOOT 长按可打开配网窗口。 */
 void tickLocalControls(uint32_t now) {
-  if (networkWanted && now > 2500) beginRadio();
-  if (networkReady && radioTrial && nowMs() - radioStarted > 20000) {
-    if (saveFlag("radioTrial", false)) std::printf("PHONE_RADIO_STABLE trial_complete=1\n");
-    radioTrial = false;
+  // 屏幕循环只检查到期时间。无符号差值兼容毫秒计数回绕，手动请求可跳过退避。
+  const uint32_t elapsed = now - radioSince;
+  if (!networkReady) {
+    if (reefStorage && (elapsed >= kRadioWaitMs[radioTrial] || (networkWanted && now >= kRadioWaitMs[0])))
+      beginRadio();
+  } else if (radioTrial && elapsed >= kRadioStableMs) {
+    // 两次写入都成功才退出保护。写入失败时隔一个稳定窗口再试，避免每帧写 NVS。
+    radioSince = now;
+    if (saveRadioValue("wifiEnabled", 1) && saveRadioValue("radioTrial", 0)) {
+      radioTrial = 0;
+      std::printf("PHONE_RADIO_STABLE trial_complete=1\n");
+    }
   }
   if (gpio_get_level(GPIO_NUM_0) == 0) {
     if (!buttonSince) buttonSince = now;

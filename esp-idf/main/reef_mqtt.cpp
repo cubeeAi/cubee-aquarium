@@ -18,6 +18,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
+#include "esp_sntp.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -32,6 +33,8 @@ constexpr char kFactoryPartition[] = "factory_nvs", kFactoryNamespace[] = "facto
 constexpr uint64_t kMqttRetryMs = 10000;
 constexpr uint64_t kReportRetryMs = 5000;
 constexpr std::time_t kEarliestTime = 1700000000;
+// lwIP 持有域名指针，备用地址须在所有联网周期内有效。
+constexpr char kFallbackNtp[] = "ntp.aliyun.com";
 
 struct Identity {
   std::string device;
@@ -155,6 +158,12 @@ const char *bootId() {
 
 // 按现有 versionInfo 物模型报告运行中的固件版本、分区和实际 UTC 时间。
 bool publishVersionReport(std::time_t stamp) {
+  // 同一产品的两种板卡共用产品型号，芯片字段按实际编译目标上报。
+#if CONFIG_IDF_TARGET_ESP32S3
+  constexpr char chipModel[] = "ESP32-S3";
+#else
+  constexpr char chipModel[] = "ESP32";
+#endif
   std::tm utc{};
   char reportedAt[21]{};
   if (!gmtime_r(&stamp, &utc) || !std::strftime(reportedAt, sizeof reportedAt, "%Y-%m-%dT%H:%M:%SZ", &utc))
@@ -172,7 +181,7 @@ bool publishVersionReport(std::time_t stamp) {
       !cJSON_AddNumberToObject(version, "schemaVersion", 1) ||
       !cJSON_AddStringToObject(version, "reportedAt", reportedAt) ||
       !cJSON_AddStringToObject(hardware, "model", "CB-AQM-001") ||
-      !cJSON_AddStringToObject(hardware, "chipModel", "ESP32") ||
+      !cJSON_AddStringToObject(hardware, "chipModel", chipModel) ||
       !cJSON_AddStringToObject(boot, "bootId", bootId()) ||
       !cJSON_AddStringToObject(module.get(), "moduleCode", "MAIN") ||
       !cJSON_AddStringToObject(module.get(), "artifactType", "FIRMWARE") ||
@@ -591,16 +600,19 @@ void reefMqttPrepare() {
     nvs_close(runtime);
   }
 
-  // 有出厂身份时才开启授时，使用明确配置的服务器或路由器 DHCP 下发的服务器。
-  const char *ntp = identity.timeHost.empty() ? nullptr : identity.timeHost.c_str();
+  // 出厂时间源独占槽位。未指定时先预置备用域名，若 DHCP 下发 NTP 地址，
+  // lwIP 会在获取 IP 前用该地址替换同一槽位并清除域名。取到 IP 后才启动授时。
+  const bool useDhcp = identity.timeHost.empty();
+  const char *ntp = useDhcp ? kFallbackNtp : identity.timeHost.c_str();
   esp_sntp_config_t timeConfig = ESP_NETIF_SNTP_DEFAULT_CONFIG(ntp);
-  timeConfig.num_of_servers = ntp ? 1 : 0;
-  timeConfig.server_from_dhcp = !ntp;
+  timeConfig.server_from_dhcp = useDhcp;
   timeConfig.wait_for_sync = false;
   timeConfig.start = false;
   // 只有 SNTP 同步回调建立可信墙钟，开机默认时间或时间门槛无法证明断电时长。
   timeConfig.sync_cb = [](timeval *) { reef::farm::clockSynchronized(); };
-  timeService = esp_netif_sntp_init(&timeConfig) == ESP_OK;
+  const esp_err_t result = esp_netif_sntp_init(&timeConfig);
+  timeService = result == ESP_OK;
+  if (!timeService) ESP_LOGW(kTag, "SNTP init failed: %s", esp_err_to_name(result));
 }
 
 void reefRequestLocalReboot() {
@@ -638,16 +650,28 @@ void reefMqttTick(bool hasStationIp) {
 
   if (!hasStationIp) {
     if (started) stopClient();
+    if (wasOnline && timeService) {
+      esp_sntp_stop();
+      // 切换 Wi-Fi 时丢弃旧路由器提供的地址，下一次 DHCP 仍可覆盖备用域名。
+      if (identity.timeHost.empty()) esp_sntp_setservername(0, kFallbackNtp);
+    }
     wasOnline = false;
     return;
   }
   if (!wasOnline) {
-    if (timeService) esp_netif_sntp_start();
+    if (timeService) {
+      const char *source = !identity.timeHost.empty() ? "factory" :
+                           (esp_sntp_getservername(0) ? "fallback" : "dhcp");
+      ESP_LOGI(kTag, "SNTP source=%s clock_valid=%d", source, int(std::time(nullptr) >= kEarliestTime));
+      const esp_err_t result = esp_netif_sntp_start();
+      if (result != ESP_OK) ESP_LOGW(kTag, "SNTP start failed: %s", esp_err_to_name(result));
+    }
     wasOnline = true;
   }
   if (std::time(nullptr) < kEarliestTime) return;
   if (!started && now >= nextStart) {
     started = startClient();
+    ESP_LOGI(kTag, "clock valid, MQTT client started=%d", int(started));
     nextStart = now + kMqttRetryMs;
   }
   if (!started) return;

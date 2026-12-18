@@ -50,6 +50,34 @@ constexpr float kFullTurn = 6.2831853f;
 
 float sign(Facing facing) { return static_cast<int>(facing); }
 
+// 以八邻域统计鱼身。像素画允许对角相接，摆尾不能让原先相连的部分脱落。
+size_t connectedBody(const uint8_t *pixels) {
+  constexpr int side = kSpriteSide;
+  std::array<bool, side * side> visited{};
+  std::array<uint8_t, side * side> queue{};
+  size_t largest = 0;
+  for (int start = 0; start < side * side; ++start) {
+    if (!pixels[start] || visited[start]) continue;
+    size_t count = 1;
+    queue[0] = start;
+    visited[start] = true;
+    for (size_t i = 0; i < count; ++i) {
+      const int x = queue[i] % side, y = queue[i] / side;
+      for (int ny = std::max(0, y - 1); ny <= std::min(side - 1, y + 1); ++ny) {
+        for (int nx = std::max(0, x - 1); nx <= std::min(side - 1, x + 1); ++nx) {
+          const int pixel = ny * side + nx;
+          if (pixels[pixel] && !visited[pixel]) {
+            queue[count++] = pixel;
+            visited[pixel] = true;
+          }
+        }
+      }
+    }
+    largest = std::max(largest, count);
+  }
+  return largest;
+}
+
 // 保持原生朝向，按列推移尾部。限制可见像素的位移范围，避免裁掉触边的尾尖。
 void bendTail(FishPixels &frame, const uint8_t *source, FishProfile profile, int amount) {
   frame.fill(0);
@@ -99,7 +127,15 @@ void FishFrames::prepare(const uint8_t *neutral, FishProfile profile) {
   if (!tails_) tails_.reset(new (std::nothrow) std::array<FishPixels, 4>);
   if (!tails_) return;
   constexpr int amounts[] = {-2, -1, 1, 2};
-  for (size_t i = 0; i < tails_->size(); ++i) bendTail((*tails_)[i], neutral, profile, amounts[i]);
+  const size_t body = connectedBody(neutral);
+  for (size_t i = 0; i < tails_->size(); ++i) {
+    auto &frame = (*tails_)[i];
+    bendTail(frame, neutral, profile, amounts[i]);
+    if (connectedBody(frame.data()) >= body) continue;
+    // 先减小摆尾幅度，细尾仍断开时沿用中间帧。原图已存在的分离饰像继续保留。
+    bendTail(frame, neutral, profile, amounts[i] < 0 ? -1 : 1);
+    if (connectedBody(frame.data()) < body) std::copy_n(neutral, frame.size(), frame.begin());
+  }
 }
 
 const uint8_t *FishFrames::pixels(const uint8_t *neutral, unsigned phase) const {
@@ -172,7 +208,7 @@ void FishMotion::advance(FishProfile profile, int width, float clock, float dt,
 }
 
 int FishMotion::drawWidth(FishProfile profile, int width) const {
-  return profile.native == Unknown ? width : int(width * (1 - .23f * turn / kTurnSeconds) + .5f);
+  return profile.native == Unknown ? width : int(width * (1 - .10f * turn / kTurnSeconds) + .5f);
 }
 
 unsigned FishMotion::tailPhase() const {

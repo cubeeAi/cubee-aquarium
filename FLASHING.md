@@ -1,6 +1,6 @@
 # 烧录说明
 
-使用 ESP-IDF 5.5.3 和经典 ESP32 4 MB 样机。ST7789 屏幕接线见 [ESP-IDF 固件](esp-idf/README.md#接线)。
+使用 ESP-IDF 5.5.3，支持经典 ESP32 4 MB 和 ESP32-S3 SuperMini LC3 4 MB。ST7789 屏幕接线见 [ESP-IDF 固件](esp-idf/README.md#接线)。
 
 ## 构建
 
@@ -10,7 +10,13 @@
 python3 scripts/build.py
 ```
 
-构建输出位于 esp-idf/build-network。先确认串口对应目标板，再将下列命令的 PORT 替换为实际名称，例如 COM12 或 /dev/ttyUSB0。
+默认生成经典 ESP32 版本，输出位于 `esp-idf/build-network`。LC3 版本使用独立目录 `esp-idf/build-lc3`，在仓库根目录执行以下命令。
+
+```sh
+python3 scripts/build.py --target esp32s3-lc3
+```
+
+下方示例面向经典 ESP32。LC3 请将示例中的 `build-network` 全部替换为 `build-lc3`，使用板载 USB-C。引导偏移以对应目录的 `flasher_args.json` 为准，S3 从 0x0 开始，不可混刷。先确认串口对应目标板，再将下列命令的 PORT 替换为实际名称，例如 COM12 或 /dev/ttyUSB0。
 
 ## 已部署样机更新
 
@@ -35,6 +41,8 @@ cd esp-idf
 idf.py -B build-network -D SDKCONFIG=build-network/sdkconfig -p PORT flash
 idf.py -B build-network -p PORT spiffs-flash
 ```
+
+若 LC3 烧录校验成功但原生 USB 日志仍显示 `waiting for download`，松开 BOOT 并短按 RESET，确认出现 `SPI_FAST_FLASH_BOOT` 后再检查应用日志。不要重复写入身份或素材。
 
 ## 首次启动
 

@@ -103,6 +103,46 @@ void Ocean::start(uint32_t seed,const reef::Raq &w,int count,const uint8_t *styl
 
     }
 }
+// 从当前造景的可游区选取分散落点。首轮避开前面已选的落点，后续各鱼独立换向。
+// 靠边的鱼优先沿边或向内逃，避免所有鱼冲向最近的同一个角。
+void Ocean::flee(int id, bool first) {
+    auto &f=fish[id];
+    const float cx=(left+right)*.5f,cy=(top+bottom)*.5f;
+    const float rx=(right-left)*.46f,ry=(bottom-top)*.46f;
+    const float margin=std::min(48.f,.55f*(rx+ry));
+    const float phase=random(0,tau/12);
+    float best=-1e6f;
+    for(int k=0;k<12;++k){
+        const float a=phase+k*tau/12;
+        const float x=cx+rx*std::cos(a),y=cy+ry*std::sin(a);
+        const float dx=x-f.x,dy=y-f.y,d=length(dx,dy);
+        float spacing=95;
+        for(int j=0;j<(first?id:active);++j)if(j!=id)
+            spacing=std::min(spacing,length(x-fish[j].gx,y-fish[j].gy));
+        // 倾向从中心向外游，但贴边时留出冲刺距离，不瞬移或强行改变朝向。
+        const float outward=(dx*(f.x-cx)+dy*(f.y-cy))/std::max(1.f,d);
+        const float score=spacing+std::min(d,margin)*2.f+.45f*outward+
+                          dx*f.face*.09f+random(0,8);
+        if(score>best){best=score;f.gx=x;f.gy=y;}
+    }
+    f.wait=0;
+    f.legAge=0;
+    f.decision=random(.68f,1.3f);
+}
+
+void Ocean::setShaking(bool activeNow) {
+    if(activeNow==shaking)return;
+    shaking=activeNow;
+    if(!shaking)return;
+    alarm=1;
+    for(int id=0;id<active;++id){
+        auto &f=fish[id];
+        // 已经转身的鱼缩短剩余动作，保留当前转身帧的进度。
+        if(f.turn>0){f.turn*=.2f/f.turnLength;f.turnLength=.2f;}
+        flee(id,true);
+    }
+}
+
 // 只开始展示追食，所有金币、成长和库存结算仍由现有已确认的业务命令处理。
 void Ocean::feed(){
     std::fill_n(bites,fishCount,0);feedAge=0;float origin=limit(fish[0].x+fish[0].face*20,47,191);
@@ -119,6 +159,11 @@ void Ocean::step(float dt){
     const unsigned tickUs=unsigned(std::lround(dt*1000000));
     clockUs+=tickUs;const uint64_t ms=clockUs/1000;
     time+=dt;if(time>=100*tau)time-=100*tau;feedAge=std::min(100.f,feedAge+dt);
+    // 停摇后逐渐减速，恢复巡游或接着追食。鱼场存档和投喂结算不参与受惊逻辑。
+    if(!shaking && alarm>0){
+        alarm=std::max(0.f,alarm-dt/1.35f);
+        if(alarm==0)for(int id=0;id<active;++id){goal(id);decide(id);}
+    }
     for(auto &b:air)if(b.used){b.age+=dt;b.used=b.age<b.life&&b.y-b.age*b.speed>1;}
     for(auto &p:food)if(p.alive){p.y+=p.vy*dt;p.x+=(p.vx+1.2f*std::sin(.8f*time+p.vy))*dt;if(feedAge>15||p.y>218)p.alive=false;}
     for(int id=0;id<active;++id){
@@ -126,14 +171,17 @@ void Ocean::step(float dt){
         f.legAge+=dt; f.decision-=dt;
         const float mouth=.33f*displayedSize(id,f.depth)*1.f;
         int prey=-1;float best=1e6f;
-        if(feedAge>(.2f+.4f*id)&&feedAge<14){
+        if(alarm==0&&feedAge>(.2f+.4f*id)&&feedAge<14){
             for(int n=0;n<12;n++)if(food[n].alive){
                 float d=length(food[n].x-(f.x+f.face*mouth),food[n].y-f.y);d+=38.f*std::fabs(f.depth-food[n].depth)+(n%active==id?0.f:9.f);
                 if(d<best){best=d;prey=n;}
             }
         }
         if(prey>=0){tx=food[prey].x-f.face*mouth;ty=food[prey].y-1;f.wait=0;}
-        else {
+        else if(alarm>0){
+            if(f.decision<=0 || length(tx-f.x,ty-f.y)<12.f)flee(id,false);
+            tx=f.gx;ty=f.gy;
+        } else {
             if(f.decision<=0)decide(id);
             if(length(f.gx-f.x,f.gy-f.y)<(style[id]==2?2.6f:7.f)&&f.wait<=0){goal(id);f.legAge=0;}
             tx=f.gx;ty=f.gy;
@@ -153,34 +201,38 @@ void Ocean::step(float dt){
         f.bobPhase=std::fmod(f.bobPhase+dt*f.bobRate,tau);
         f.wait=std::max(0.f,f.wait-dt);
         const float dx=tx-f.x,dy=ty-f.y,dist=std::max(length(dx,dy),1.f);
-        const float cruise=prey>=0?(style[id]==0?51.f:43.f):(style[id]==2?19.f:style[id]==0?25.f:21.f)*f.pace;
-        const float speed=f.wait>0?.4f:std::min(cruise*(.82f+.25f*f.depth),dist*(prey>=0?2.4f:1.04f));
+        const float normal=prey>=0?(style[id]==0?51.f:43.f):(style[id]==2?19.f:style[id]==0?25.f:21.f)*f.pace;
+        // 海马仍慢于横游鱼。加快尾鳍、转身和速度响应，保留原有景深和碰撞避让。
+        const float sprint=(style[id]==2?86.f:132.f)*f.character;
+        const float cruise=normal+(sprint-normal)*alarm;
+        const float speed=f.wait>0?.4f:std::min(cruise*(.82f+.25f*f.depth),dist*(prey>=0?2.4f:1.04f+5.f*alarm));
         // 弧线偏移和轻微避让仅改变期望航向，再平滑作用到实际速度。
-        const float bend=prey>=0?f.curve*.22f:f.curve;
+        const float bend=prey>=0?f.curve*.22f:f.curve*(1-.8f*alarm);
         float vx=speed*(dx-dy*bend)/dist,vy=speed*(dy+dx*bend)/dist;
         for(int j=0;j<active;j++)if(j!=id&&prey<0){
             const float ax=f.x-fish[j].x,ay=f.y-fish[j].y;
             const float sep=length(ax,ay);if(sep>.2f&&sep<25&&std::fabs(f.depth-fish[j].depth)<.30f){
-                vx+=ax/sep*(25-sep)*.55f;vy+=ay/sep*(25-sep)*.55f;
+                const float repel=(25-sep)*(.55f+1.45f*alarm);
+                vx+=ax/sep*repel;vy+=ay/sep*repel;
             }
         }
         if(prey>=0&&f.bite>.25f){vx*=.22f;vy*=.22f;}
         if(prey>=0){vy+=food[prey].vy;vx+=food[prey].vx;}
         bool changeSide=prey<0 ? vx*f.face<-5 : (food[prey].x-f.x)*f.face<-17;
         if(f.turn<=0 && changeSide){
-            f.nextFace=-f.face;f.turnLength=random(.66f,1.06f);f.turn=f.turnLength;
+            f.nextFace=-f.face;f.turnLength=random(.66f,1.06f)*(1-.78f*alarm);f.turn=f.turnLength;
             f.turnClip=(f.destDepth>f.depth?1:2);
         }
         if(f.turn>0){
             f.turn=std::max(0.f,f.turn-dt);vx*=.37f;vy*=.65f;
             if(f.turn<=0)f.face=f.nextFace;
         }
-        const float gain=1-std::exp(-dt*(style[id]==2?1.0f:prey>=0?3.1f:1.35f));
+        const float gain=1-std::exp(-dt*((style[id]==2?1.0f:prey>=0?3.1f:1.35f)+10.f*alarm));
         f.vx+=(vx-f.vx)*gain;f.vy+=(vy-f.vy)*gain;
         f.x=limit(f.x+f.vx*dt,4,235);f.y=limit(f.y+f.vy*dt,4,235);
         float tilt=limit(f.vy*f.face/(std::fabs(f.vx)+14),-.42f,.42f);
         f.angle+=(tilt-f.angle)*gain;
-        f.phase=std::fmod(f.phase+dt*(12000.f/period[id])*(.65f+std::min(1.1f,length(f.vx,f.vy)*.018f)),12.f);
+        f.phase=std::fmod(f.phase+dt*(12000.f/period[id])*(.65f+.65f*alarm+std::min(1.1f,length(f.vx,f.vy)*.018f)),12.f);
         if(prey>=0 && f.bite<=0 && f.turn<=0 && std::fabs(f.depth-food[prey].depth)<.27f && length(food[prey].x-(f.x+f.face*mouth),food[prey].y-(f.y+1))<9){
             food[prey].alive=false;++bites[id];f.bite=random(.40f,.76f);
         }

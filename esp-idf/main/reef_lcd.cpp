@@ -1,4 +1,5 @@
 #include "reef_lcd.h"
+#include "reef_assets.h"
 
 #include <algorithm>
 #include <cstring>
@@ -40,6 +41,8 @@ bool colorDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void 
 }
 
 } // namespace
+
+uint16_t reefDaylightColor(uint16_t color) { return daylightColor(color); }
 
 void ReefLcd::init() {
   completed = xSemaphoreCreateBinary();
@@ -95,14 +98,16 @@ uint8_t ReefLcd::colorIndex(uint16_t color) {
 }
 
 void ReefLcd::fillScreen(uint16_t color) {
-  palette_[0] = color;
+  palette_[0] = reefDaylightColor(color);
   colors_ = 1;
   std::memset(pixels_, 0, sizeof pixels_);
 }
 
 void ReefLcd::beginIndexed2x(const uint8_t *rgb565, const uint8_t *frame, int colors) {
   colors_ = colors;
-  for (int i = 0; i < colors; ++i) palette_[i] = rgb565[i * 2] | (rgb565[i * 2 + 1] << 8);
+  for (int i = 0; i < colors; ++i) {
+    palette_[i] = rgb565[i * 2] | (rgb565[i * 2 + 1] << 8);
+  }
   for (int y = 0; y < H; y += 2) {
     auto *line = pixels_ + y * W;
     for (int x = 0; x < W; x += 2) line[x] = line[x + 1] = *frame++;
@@ -110,11 +115,12 @@ void ReefLcd::beginIndexed2x(const uint8_t *rgb565, const uint8_t *frame, int co
   }
 }
 
-void ReefLcd::drawIndexed2x(const uint8_t *sprite, int x, int y, int width, int height, bool flip) {
+void ReefLcd::drawIndexed2x(const uint8_t *sprite, int x, int y, int width, int height, const uint8_t *tints) {
   for (int sy = 0; sy < height; ++sy) {
     for (int sx = 0; sx < width; ++sx) {
-      const uint8_t index = sprite[sy * width + (flip ? width - 1 - sx : sx)];
-      if (!index) continue;
+      const uint8_t source = sprite[sy * width + sx];
+      if (!source) continue;
+      const uint8_t index = tints[source];
       const int left = x + sx * 2, top = y + sy * 2;
       for (int dy = 0; dy < 2; ++dy) for (int dx = 0; dx < 2; ++dx) {
         const int px = left + dx, py = top + dy;
@@ -124,35 +130,56 @@ void ReefLcd::drawIndexed2x(const uint8_t *sprite, int x, int y, int width, int 
   }
 }
 
-void ReefLcd::drawScaled(const uint8_t *sprite, int sw, int sh, int x, int y,
-                         int width, int height, bool flip) {
-  if (!sprite || sw <= 0 || sh <= 0 || width <= 0 || height <= 0) return;
+void ReefLcd::drawContactShadow(const ReefContactShadow &shadow, const uint8_t *background,
+                                const uint8_t *softShade, const uint8_t *contactShade) {
+  if (!shadow.rx || !shadow.ry) return;
+  const int rx2 = shadow.rx * shadow.rx, ry2 = shadow.ry * shadow.ry;
+  const int radius = rx2 * ry2;
+  for (int py = std::max(0, shadow.y - shadow.ry); py <= std::min(H - 1, shadow.y + shadow.ry); ++py) {
+    const int dy = py - shadow.y;
+    for (int px = std::max(0, shadow.x - shadow.rx); px <= std::min(W - 1, shadow.x + shadow.rx); ++px) {
+      const int dx = px - shadow.x;
+      const int distance = dx * dx * ry2 + dy * dy * rx2;
+      // 接触面最深，边缘只略微压暗。以原背景为底色，重叠时不会叠成黑块。
+      if (distance <= radius) {
+        const auto *shade = distance <= radius / 3 ? contactShade : softShade;
+        pixels_[py * W + px] = shade[background[(py / 2) * (W / 2) + px / 2]];
+      }
+    }
+  }
+}
+
+void ReefLcd::drawFish(const uint8_t *sprite, int x, int y, int width, int height, bool flip,
+                       const reef::FishShades &shades, const uint8_t *background,
+                       const reef::Foreground *foreground) {
+  constexpr int side = reef::kSpriteSide;
+  if (!sprite || width <= 0 || height <= 0) return;
   const int left = std::max(0, x), right = std::min(W, x + width);
   const int top = std::max(0, y), bottom = std::min(H, y + height);
-  if (left >= right || top >= bottom) return;
-  // 只映射可见目标列。透明源像素保留已经画好的背景和摆件。
   uint8_t columns[W];
   for (int px = left; px < right; ++px) {
-    const int sx = (px - x) * sw / width;
-    columns[px] = flip ? sw - 1 - sx : sx;
+    const int sx = (px - x) * side / width;
+    columns[px] = flip ? side - 1 - sx : sx;
   }
   for (int py = top; py < bottom; ++py) {
-    const auto *line = sprite + ((py - y) * sh / height) * sw;
+    const int dy = py - y;
+    const auto *line = sprite + dy * side / height * side;
+    const auto &ink = shades[std::clamp((py + dy - 20) / 64, 0, 2)];
     auto *row = pixels_ + py * W;
     for (int px = left; px < right; ++px) {
-      if (const uint8_t pixel = line[columns[px]]) row[px] = pixel;
+      const uint8_t pixel = line[columns[px]];
+      if (!pixel) continue;
+      if (foreground && foreground->contains(px, py, background[py / 2 * reef::kBackgroundSide + px / 2])) continue;
+      row[px] = ink[pixel];
     }
   }
 }
 
 void ReefLcd::push() {
-  // 每帧只调整最多 256 个色值。原色表继续供颜色映射使用，每像素和 SPI 发送仍走原索引路径。
-  uint16_t outputPalette[256]{};
-  for (int i = 0; i < colors_; ++i) outputPalette[i] = daylightColor(palette_[i]);
   // 一条 DMA 输出结束后才复用 RGB565 转换缓冲，传输超时会报告失败。
   for (int y = 0; y < H; y += kRows) {
     for (int i = 0; i < W * kRows; ++i) {
-      const uint16_t c = outputPalette[pixels_[y * W + i]];
+      const uint16_t c = palette_[pixels_[y * W + i]];
       strip[2 * i] = static_cast<uint8_t>(c >> 8);
       strip[2 * i + 1] = static_cast<uint8_t>(c);
     }
@@ -162,7 +189,7 @@ void ReefLcd::push() {
 }
 
 void ReefLcd::drawPixel(int x, int y, uint16_t color) {
-  if (x >= 0 && x < W && y >= 0 && y < H) pixels_[y * W + x] = colorIndex(color);
+  if (x >= 0 && x < W && y >= 0 && y < H) pixels_[y * W + x] = colorIndex(reefDaylightColor(color));
 }
 
 void ReefLcd::drawCircle(int x, int y, int r, uint16_t color) {

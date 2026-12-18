@@ -1,29 +1,49 @@
 # Cubee 赛博鱼缸 ESP-IDF 固件
 
-Cubee 样机使用经典 ESP32 4 MB 和 ST7789 240 × 240。固件由 ESP-IDF 5.5.3 构建，直接使用其 SPI LCD、FreeRTOS、SoftAP、HTTP 和 NVS 组件。
+经典 ESP32 与 LC3 插接式 ESP32-S3 SuperMini 均采用 4 MB Flash 和 ST7789 240 × 240 屏幕。固件由 ESP-IDF 5.5.3 构建，直接使用其 SPI LCD、FreeRTOS、SoftAP、HTTP 和 NVS 组件。
 
 ## 接线
 
-| ST7789 | ESP32 |
-| --- | --- |
-| SCL | GPIO18 |
-| SDA | GPIO23 |
-| CS | GPIO27 |
-| DC | GPIO25 |
-| RES | GPIO26 |
-| VCC 和高电平点亮的 BLK | 3.3 V |
-| GND | GND |
+| ST7789 | 经典 ESP32 | LC3 ESP32-S3 |
+| --- | --- | --- |
+| SCL | GPIO18 | GPIO7 |
+| SDA | GPIO23 | GPIO9 |
+| CS | GPIO27 | GPIO6 |
+| DC | GPIO25 | GPIO5 |
+| RES | GPIO26 | GPIO4 |
+| VCC 和高电平点亮的 BLK | 3.3 V | 3.3 V |
+| GND | GND | GND |
+
+LC3 的屏幕方向相对经典 ESP32 旋转 180°。ST7789 的 240 × 240 可视区域从第 0 行开始，经典板保留双轴反向和 80 行偏移。
+
+LC3 使用板载 USB-C 的 USB Serial/JTAG 控制台，GPIO43/44 为 UART0 测试点。QMI8658C 的 SDA、SCL 分别接 GPIO2、8，载板使用外部上拉。GPIO10 是 INT1，本功能不依赖中断。
+
+### 双击喂鱼
+
+将 LC3 放稳，轻敲棱镜两下，间隔 100～500 毫秒，建议约 0.2～0.3 秒。第二下之后约 0.32 秒，缸内会出现 12 粒鱼食，鱼群陆续追食。展示鱼和在养鱼都可以离线互动。敲击只播放本地动画，不扣鱼粮、不加速成长，正式喂养仍由 Cubee 端发起。
+
+加速度计按 500 Hz 采样，敲击检测使用相邻样本的最大轴差，忽略回弹和单次触碰。摇晃优先，受惊和停摇后恢复期间的敲击不会延后补投。识别一次双击后冷却 1.2 秒，空缸或还有鱼食时不重复投放。
+
+串口命令 `IMU_STATE` 的 `impulse_mg` 是上次查询以来的瞬时轴差峰值，`taps`、`doubles` 分别统计识别到的敲击和通过防误触判断的双击。实际撒粮时打印 `REEF_TAP_FEED fish=...`。双击和摇晃共用一次三轴读取，LCD 只取采样任务的最新状态。
+
+### 连续摇晃
+
+持续来回摇晃时，鱼群会加速分散、快速转身，停止后约两秒内恢复巡游。追食动画会暂时让位给逃窜，投喂结算和养成记录不受影响。该效果可离线使用，适用于展示鱼和用户在养的鱼。
+
+检测使用 QMI8658C 的三轴加速度，滤去重力后，达到 95 mg 的来回摇动至少持续 300 毫秒并出现三次明显反向才进入受惊状态。串口 `reef_imu` 的 `shake=1` 与 `shake=0` 分别表示触发和停摇。LC3 串口命令 `IMU_STATE` 返回当前三轴原始值、上次查询后的峰值（mg）、本次开机累计反向和触发次数。若初始化失败或连续三次读取失败，固件停用体感并记录错误，其余功能继续运行。
 
 场景和摆件使用深水底色，泡泡与饲料的中间色阶单独提亮。
 ## 构建并烧录
 
-见 [经典 ESP32 4 MB 烧录说明](../FLASHING.md)。复用旧构建目录时，请确认 `sdkconfig` 中主任务栈为 8192 字节、系统事件任务栈为 4096 字节，与 `sdkconfig.defaults` 一致。
+见 [两种板型的烧录说明](../FLASHING.md)。复用旧构建目录时，请确认 `sdkconfig` 中主任务栈为 8192 字节、系统事件任务栈为 4096 字节，与 `sdkconfig.defaults` 一致。
 
 ## 手机热点配网
 
 连接现有 PocketReef 热点，打开 [Wi-Fi 配网页](http://192.168.4.1/wifi)。首次启动可直接配网。已保存 Wi-Fi 时，长按鱼缸 BOOT 两秒可重新打开 3 分钟配网窗口。
 
 选择或手输 2.4 GHz 网络。设备在后台试连，拿到 IP 后才保存凭据。失败时恢复之前的配置。热点首页和 /wifi 打开同一配网页，家庭 Wi-Fi 用于设备出站连接。AP+STA 共用同一无线电，切换路由器信道时手机可能需要重连热点。
+
+无线驱动初始化失败或启动后 20 秒内复位时，画面和养成继续离线运行。固件依次等待 30 秒、1 分钟、2 分钟，随后每 5 分钟重试。等待期间重启会按当前档位重新计时。无线电连续运行 20 秒后清除退避记录。旧版因启动保护关闭 Wi-Fi 的设备升级后也会自动重试。等待时长按 BOOT 两秒或通过串口发送 `WIFI_ON` 可提前启动。驱动启动后的路由器断线与 MQTT 重连由网络任务处理。
 
 ## 资源商店与初始资源
 
@@ -68,12 +88,14 @@ Cubee 样机使用经典 ESP32 4 MB 和 ST7789 240 × 240。固件由 ESP-IDF 5.
 | mqtt_host、mqtt_port | MQTT TLS 入口，端口字段为 U32，默认 8883 |
 | mqtt_device_id、mqtt_secret | 一机一码，设备 ID 同时作为 ClientId 和 Username |
 | product_key | 鱼缸产品身份，用于校验 getConfig 回包 |
-| ntp_host | 可选的授时地址。省略时使用路由器 DHCP 下发的 NTP |
+| ntp_host | 指定后仅使用该授时地址。省略时优先使用 DHCP 下发的 NTP，未下发时使用 `ntp.aliyun.com` |
+
+设备拿到 IP 后才启动校时。串口 `reef_mqtt` 日志中的 `SNTP source` 分别用 `factory`、`dhcp`、`fallback` 表示出厂配置、路由器下发或备用时间源。`clock_valid=0` 表示当前还在等有效时间。看到 `MQTT client started=1` 后，用 `NET_STATE` 核对 `sta=true` 和 `mqtt=true`，再检查 `getConfig accepted` 确认平台已回复。
 
 身份完整、STA 获取 IP 且设备时钟有效后才建立 TLS 连接。cmd 和 resp 均获 SUBACK 后发送 getConfig。已实现分片组包、reqId 重投时的回执重放，以及 reboot 和 enterConfigMode 的接单与结果回执。鱼缸产品标识为 `CYBRAQUARIUM`，硬件型号为 `CB-AQM-001`。
 
 MQTT 订阅就绪后，向 `cubee/{deviceId}/telemetry` 独立上报 `versionInfo`，使用 QoS 1。样机普通遥测也使用 QoS 1，进入平台可靠收件流程。报文中的 `rssi`（dBm）、`wifiConnected` 和 `configPortalActive` 使用顶层物模型字段，平台据此更新设备影子。RSSI 以当前路由器信号为准，读取失败时省略。首包在连上后 0～60 秒内错峰发送，后续采用 `getConfig` 给出的基准周期及 80%～120% 的随机间隔。配网窗口开关变化时单独补报。已保存 Wi-Fi 的设备以 STA 模式启动。初次配网、长按 BOOT 或平台指令开启 PocketReef 热点和配网页。手动窗口为三分钟，保存成功后短暂保留配网页显示结果，再关闭热点和 HTTP 服务。串口 NET_STATE 中的 hotspot 来自驱动的 AP 事件。
 
-UART0 监听使用 115200。NET_STATE 可查询配网、STA 和 MQTT 状态。WIFI_SCAN 可在配网窗口内发起扫描，串口只记录状态和数量。
+经典 ESP32 使用 UART0，LC3 使用原生 USB 串口，串口终端选择 115200。NET_STATE 可查询配网、STA 和 MQTT 状态。WIFI_SCAN 可在配网窗口内发起扫描，串口只记录状态和数量。
 
 通用恢复策略、MQTT 协议和严格 JSON 校验移植自 DeskBuddy 工作区，基线提交为 32038bb。相关代码使用 [Apache-2.0](licenses/DeskBuddy-Apache-2.0.txt)。
