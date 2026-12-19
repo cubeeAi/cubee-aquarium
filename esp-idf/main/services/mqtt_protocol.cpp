@@ -191,6 +191,14 @@ std::string CommandInbox::take(std::string *req_id)
     return std::move(next->message);
 }
 
+bool CommandInbox::pending()
+{
+    const std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto &record : records_)
+        if (record.state == State::Queued || record.state == State::Executing) return true;
+    return false;
+}
+
 void CommandInbox::complete(const std::string &req_id, const std::string &ack)
 {
     const std::lock_guard<std::mutex> lock(mutex_);

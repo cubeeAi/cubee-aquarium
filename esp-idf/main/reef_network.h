@@ -1,6 +1,13 @@
 #pragma once
 
 #include <string>
+#include <mutex>
+
+// 新动作在此锁内检查升级状态并占用各自的执行位置。不可跨异步任务持锁。
+extern std::mutex reefControlMutex;
+bool reefUpdating();
+// 首次画面提交结束即检查待确认固件，无需连上 Wi-Fi。
+void reefDevicePrepare(bool displayed);
 #include "esp_err.h"
 #include "reef_setup_screen.h"
 

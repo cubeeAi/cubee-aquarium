@@ -9,8 +9,8 @@
 #include "esp_wifi.h"
 
 namespace {
-// 沿用上游原型设备的公开本地热点设置。没有配置外部网络。
-constexpr char kSsid[] = "PocketReef";
+// 热点名称同时用于配网字模，修改后需运行 generate_setup_text.ps1。
+constexpr char kSsid[] = "Cubee Aquarium";
 constexpr char kPassword[] = "Reef-258614";
 constexpr char kTag[] = "reef_http";
 esp_netif_t *ap = nullptr;

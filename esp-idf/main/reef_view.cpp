@@ -146,7 +146,7 @@ bool selectWorld(const std::shared_ptr<const reef::Frame>&f,const std::shared_pt
     }
   }
   const auto &s=f->background.stream->info;
-  if(!n)for(const auto &fish:f->fish){
+  if(!farm)for(const auto &fish:f->fish){
     list[n]=fish.image.stream;widths[n]=std::max<int>(12,s.lanes[n%3][4]);++n;
   }
   bool change=f!=world || list!=live;
@@ -341,14 +341,14 @@ void logDisplay(const reef::farm::Visual *farm,uint64_t ms){
 } // namespace
 extern "C" void app_main(){
   setvbuf(stdout,nullptr,_IONBF,0);reefMapVolume();
-  auto panel=startPanel();setupLocalControls();reef::prepare();reef::farm::prepare();
+  auto panel=startPanel();setupLocalControls();reef::prepare();reef::farm::prepare();reef::recoverStarter();
 #if CONFIG_IDF_TARGET_ESP32S3
   initMotion();
 #endif
   static Picture previous{},pic{};bool shown=false;
   SetupScreen displayed{};
   uint32_t confirmedAt=0;
-  bool opening=false;
+  bool opening=false,prepared=false,firstPass=true;
   uint64_t last=esp_timer_get_time(),report=last,lastFeed=0,lastEpoch=0;unsigned frames=0;
   for(;;){
     int64_t now=esp_timer_get_time();
@@ -364,14 +364,20 @@ extern "C" void app_main(){
       lastCount=motion.streak;
       lastTap=motion.tapAt;
     }
-    if(motion.setup){
+    if(motion.setup&&!reefUpdating()){
       std::printf("REEF_SETUP_GESTURE taps=5 confirmed\n");
       opening=true;
       confirmedAt=now/1000;
       requestSetup();
     }
 #endif
-    tickLocalControls(now/1000);reef::farm::tick(now/1000);
+    // 第一轮完成 LCD 和素材读取。第二轮先让公共 OTA 处理待确认镜像，再开放任何控制。
+    if(!firstPass){
+      if(!prepared){reefDevicePrepare(shown);prepared=true;}
+      tickLocalControls(now/1000);
+    }
+    firstPass=false;
+    reef::farm::tick(now/1000);
     auto setup=reefProvisioningScreen();
     // 五连敲到 HTTP 就绪间保留提示，避免闪回鱼缸。网络启动异常不锁屏。
     if(setup.hint!=SetupHint::None||uint32_t(now/1000)-confirmedAt>2500)opening=false;
@@ -410,7 +416,7 @@ extern "C" void app_main(){
       if(lastFeed&&uint64_t(now/1000)>=farm->feeding.atMs&&uint64_t(now/1000)-farm->feeding.atMs<2000)ocean.feed();
     }
 #if CONFIG_IDF_TARGET_ESP32S3
-    // 敲击仅驱动本机动画。正式喂养已有食物时优先播完，空缸不撒粮。
+    // 开通前展示鱼只巡游，五连敲配网仍可用。已建场的双击只触发本地动画。
     ocean.setShaking(motion.shaking);
     // 只记录画面接收到的状态切换，和采样端的 shake 日志对应。
     static bool lastShake=false;
@@ -419,7 +425,9 @@ extern "C" void app_main(){
       printf("REEF_SHAKE active=%d fish=%d\n",int(lastShake),fishN);
     }
     if(motion.feed){
-      if(!fishN||ocean.foodVisible()){
+      if(!farm){
+        printf("REEF_TAP_SKIP reason=display_only\n");
+      }else if(!fishN||ocean.foodVisible()){
         printf("REEF_TAP_SKIP reason=%s\n",fishN?"food_visible":"empty");
       }else{
         ocean.feed();

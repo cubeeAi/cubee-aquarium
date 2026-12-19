@@ -1,4 +1,22 @@
 dependencies:
+  cubee_ota:
+    component_hash: 6e2d4bc6b4e873b9266bdae7b65852a736c781866914127290b36e1945bfd5b1
+    dependencies:
+    - name: idf
+      version: ==5.5.3
+    - git: https://github.com/cubeeAi/cubee-device-esp-idf.git
+      name: cubee_version
+      path: components/cubee_version
+      version: 1591393ab9cbef2d68bca7a2bafba4dc7599f79b
+    source:
+      git: https://github.com/cubeeAi/cubee-device-esp-idf.git
+      path: components/cubee_ota
+      type: git
+    targets:
+    - esp32c3
+    - esp32
+    - esp32s3
+    version: 1591393ab9cbef2d68bca7a2bafba4dc7599f79b
   cubee_provisioning:
     component_hash: a923fabc5db644c4cf3f8eb75318fca1073d83ca5e324ff86a8890da8d0e9229
     dependencies:
@@ -13,12 +31,27 @@ dependencies:
     - esp32
     - esp32s3
     version: 1591393ab9cbef2d68bca7a2bafba4dc7599f79b
+  cubee_version:
+    component_hash: 75f5c6ff2698a2e8f932c5739c84515356b4721fd41d101312802f04019c95ef
+    dependencies:
+    - name: idf
+      version: ==5.5.3
+    source:
+      git: https://github.com/cubeeAi/cubee-device-esp-idf.git
+      path: components/cubee_version
+      type: git
+    targets:
+    - esp32c3
+    - esp32
+    - esp32s3
+    version: 1591393ab9cbef2d68bca7a2bafba4dc7599f79b
   idf:
     source:
       type: idf
     version: 5.5.3
 direct_dependencies:
+- cubee_ota
 - cubee_provisioning
-manifest_hash: 9c41e89eb8f8481495285a2af84eab819f8a252df600d87e3a02f1c115926624
+manifest_hash: 6784e6bdd8ccb6f1bf8e3d5ed73915174b1eb19bbe0da479b4c7f0d7a258a25b
 target: esp32s3
 version: 2.0.0

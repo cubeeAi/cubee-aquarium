@@ -2,7 +2,7 @@
 
 基于 [Pocket Reef](https://github.com/gmchenn-sys/pocket-reef) 的透明桌面鱼缸，支持经典 ESP32 和 LC3 ESP32-S3 SuperMini（4 MB Flash），使用 ST7789 240 × 240 SPI 屏，搭配 25.4 mm 棱镜。固件通过 Cubee MQTT 接收投放、喂养、捞鱼和造景命令。鱼群在设备上计时成长，离线时也可继续，重连后补报变化。
 
-设备首次开机可用 PocketReef 热点配置 2.4 GHz Wi-Fi，养成和造景操作在 Cubee 端完成。LC3 支持轻敲棱镜两下让鱼群追食，持续摇晃让鱼群受惊散开，两种互动都可离线使用。重新配网时保持 LC3 平放，连续轻敲至少五下，详见[手机热点配网](esp-idf/README.md#手机热点配网)。
+首次开机显示六条展示鱼。绑定并收到 Core 授权后，改为一条可捕捞的成熟小丑鱼，原造景和摆件保留。设备首次开机可用 Cubee Aquarium 热点配置 2.4 GHz Wi-Fi，养成和造景操作在 Cubee 端完成。LC3 支持轻敲棱镜两下让鱼群追食，持续摇晃让鱼群受惊散开，两种互动都可离线使用。重新配网时保持 LC3 平放，连续轻敲至少五下，详见[手机热点配网](esp-idf/README.md#手机热点配网)。
 
 | 内容 | 入口 |
 | --- | --- |
@@ -18,7 +18,9 @@
 
 ```sh
 python3 scripts/build.py
-python3 tests/farm_runtime_test.py
+python3 tests/starter_test.py
+c++ -std=c++17 -Iesp-idf/main tests/ota_receipts_test.cpp -o /tmp/reef-ota-test
+/tmp/reef-ota-test
 python3 tests/archive_test.py
 c++ -std=c++17 -O2 -Iesp-idf/main tests/shake_test.cpp esp-idf/main/reef_ocean.cpp -o /tmp/reef-shake-test
 /tmp/reef-shake-test
@@ -26,7 +28,7 @@ c++ -std=c++17 -O2 -Iesp-idf/main tests/shake_test.cpp esp-idf/main/reef_ocean.c
 
 素材测试默认使用 9 个出厂包，可在命令后追加发布包目录，验证压缩、跨块读取、损坏和容量边界。
 
-主机测试使用 C/C++ 编译器，覆盖鱼场成长、重复命令、重连补报、重启和素材安装失败。固件构建和主机测试也在 [CI](.github/workflows/tests.yml) 运行。
+写实版首绑测试使用出厂包模拟断电、回执重放、摆件移动和捞空重启。OTA 票据测试覆盖普通 PUBACK、提前到达的确认和断线换代。
 
 ## 开源许可
 

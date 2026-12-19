@@ -1,6 +1,10 @@
-# 仅接入公共配网服务，Wi-Fi 驱动、NVS 与设备会话继续由鱼缸管理。
+# 复用公共配网和 OTA，MQTT 与产品动作仍由鱼缸管理。
 dependencies:
   cubee_provisioning:
     git: https://github.com/cubeeAi/cubee-device-esp-idf.git
     path: components/cubee_provisioning
+    version: "1591393ab9cbef2d68bca7a2bafba4dc7599f79b"  # v0.4.0
+  cubee_ota:
+    git: https://github.com/cubeeAi/cubee-device-esp-idf.git
+    path: components/cubee_ota
     version: "1591393ab9cbef2d68bca7a2bafba4dc7599f79b"  # v0.4.0

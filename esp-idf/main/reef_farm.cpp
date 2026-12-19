@@ -444,13 +444,14 @@ void clearAck(const std::string &id) {
   if (finalAck.id == id) finalAck = {};
 }
 
-void checkpoint() {
+bool checkpoint(bool requireIdle) {
   std::lock_guard<std::mutex> guard(transaction);
-  if (!state.epoch || !storage) return;
+  if (!storage || (requireIdle && (!state.pending.id.empty() || !finalAck.id.empty()))) return false;
+  if (!state.epoch) return true;
   const uint64_t now = monotonicMs();
   State next = state;
   const bool timeResolved = addElapsed(next, now, wallMs());
-  commit(std::move(next), now, timeResolved);
+  return commit(std::move(next), now, timeResolved);
 }
 
 bool addReport(cJSON *root, const ReportCursor &sent, ReportCursor &next) {

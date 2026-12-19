@@ -13,6 +13,7 @@ SDK = r"""
 #pragma once
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -76,7 +77,7 @@ inline int nvs_get_blob(nvs_handle_t, const char *key, void *out, size_t *size) 
   return ESP_OK;
 }
 inline int nvs_set_blob(nvs_handle_t, const char *key, const void *data, size_t size) {
-  if ((failSceneWrite && std::strcmp(key, "layout_v1") == 0) ||
+  if ((failSceneWrite && (std::strcmp(key, "layout_v1") == 0 || std::strcmp(key, "layout_rgb1") == 0)) ||
       (failFarmWrite && std::strcmp(key, "active") == 0)) return -1;
   std::ofstream out(directory + "/nvs-" + key, std::ios::binary);
   return out.write(static_cast<const char *>(data), size) ? ESP_OK : -1;
@@ -127,9 +128,13 @@ inline bool esp_http_client_is_complete_data_received(void *) {
   return downloadOffset == downloadBody.size();
 }
 inline void esp_http_client_cleanup(void *) {}
+// 模拟首绑回执落盘后清除 NVS 键。
+inline int nvs_erase_key(nvs_handle_t, const char *key) {
+  return std::remove((directory+"/nvs-"+key).c_str()) ? ESP_ERR_NVS_NOT_FOUND : ESP_OK;
+}
 """
 
-TEST = r"""
+HOST = r"""
 #include "sdk_mock.h"
 
 #include <cassert>
@@ -276,6 +281,9 @@ Json snapshot() {
   return doc;
 }
 
+"""
+
+TEST = HOST + r"""
 // 验证新机装入包内真实产物和首报，本地成鱼展示不占用 Core 批次。
 void starter(bool reboot) {
   const auto screen = reef::frame();

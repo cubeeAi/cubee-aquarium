@@ -48,8 +48,9 @@ constexpr size_t kStateBytes = 6144;
 constexpr int kRecentResults = 4, kBatchSize = 4, kUrlLength = 2048;
 constexpr int kTimeoutMs = 8000, kLookupTimeoutMs = 16000, kApplyTimeoutMs = 120000;
 
-// 仅用于收口升级前已发出的首绑请求。新开缸展示鱼不参与旧首绑流程。
-const Ref legacyGrant{"388967363699015681","lantern-goby-jade"};
+// 只登记 Core 授权的这一种鱼。展示布局、账号权益和已安装素材不是赠鱼依据。
+const Ref starterFish{"389854622027612160", "reef-v2-clownfish"};
+constexpr uint64_t kStarterSpecies = 389870154726506496ULL;
 extern const uint8_t initialJson[] asm("_binary_factory_attributes_json_start");
 extern const uint8_t initialEnd[] asm("_binary_factory_attributes_json_end");
 struct Position {
@@ -274,6 +275,7 @@ Layout defaults(bool starterGranted) {
   if(!packet || !parseLayout(get(packet.get(),"sceneLayout"),layout,true))return {};
   layout.epoch=uuid();
   layout.starterGranted=starterGranted;
+  if (starterGranted) layout.fish.clear();
   return layout;
 }
 
@@ -1028,6 +1030,8 @@ void applyTask(void *context) {
     if (!stateStore) error = "STORAGE_UNAVAILABLE";
     else if (old.epoch != next.epoch || old.revision != next.revision) error = "LAYOUT_CONFLICT";
     else if (old.revision == std::numeric_limits<int>::max()) error = "REVISION_EXHAUSTED";
+    // 首报收口后，换景只允许操作造景和摆件，不允许把展示鱼写回布局。
+    else if (old.starterGranted && !next.fish.empty()) error = "BAD_PAYLOAD";
     else {
       const auto missing = missingFiles(next, cache.items);
       neededDownload = !missing.empty();
@@ -1088,24 +1092,21 @@ bool persistStarterGrant() {
   {
     std::lock_guard<std::mutex> guard(stateMutex);
     if (current.starterGranted) return true;
-    if (running || !currentFrame || current.revision == std::numeric_limits<int>::max()) return false;
+    if (running || !currentFrame ||
+        (!current.fish.empty() && current.revision == std::numeric_limits<int>::max())) return false;
     running = true;
     next = current;
     results = recent;
     picture = currentFrame;
   }
 
-  const auto resource = legacyGrant;
-  size_t offset = 0;
-  auto stock = next.fish.begin();
-  for (; stock != next.fish.end() && !(stock->resource == resource); ++stock) offset += stock->count;
-  const bool changed = stock != next.fish.end();
+  // 六条展示鱼同时退场。保留当前布局代次、摆件和素材，空布局只落完成标记。
+  const bool changed = !next.fish.empty();
   if (changed) {
-    // 只删开局的一条。其余图层和成长鱼场的批次、存档及补报保持独立。
     auto updated = std::make_shared<Frame>(*picture);
-    updated->fish.erase(updated->fish.begin() + offset);
+    updated->fish.clear();
     picture = std::move(updated);
-    if (--stock->count == 0) next.fish.erase(stock);
+    next.fish.clear();
     ++next.revision;
   }
   next.starterGranted = true;
@@ -1130,6 +1131,14 @@ bool saveStarterPacket(const std::string &packet) {
          nvs_commit(stateStore) == ESP_OK;
 }
 
+// 布局上的完成标记先于清理提交。掉电留下的旧回执在下次启动继续清理。
+void clearStarterPacket() {
+  if (!stateStore) return;
+  const auto status = nvs_erase_key(stateStore, kStarterPacketKey);
+  if (status != ESP_ERR_NVS_NOT_FOUND && (status != ESP_OK || nvs_commit(stateStore) != ESP_OK))
+    ESP_LOGW(kTag, "starter packet cleanup failed");
+}
+
 void restoreStarterPacket() {
   size_t size = 0;
   if (!stateStore || nvs_get_blob(stateStore, kStarterPacketKey, nullptr, &size) != ESP_OK ||
@@ -1143,6 +1152,15 @@ void restoreStarterPacket() {
       str(get(doc.get(), "type")) != farm::kReportFarm) return;
   starterReport.id = str(get(doc.get(), "reqId"));
   if (!get(doc.get(), "ok")) {
+    // 旧像素鱼首报不能换用同一个 reqId 发送写实版资源。
+    const auto *changes = get(get(doc.get(), "payload"), "changes");
+    const auto *row = cJSON_GetArrayItem(changes, 0);
+    Ref resource;
+    if (cJSON_GetArraySize(changes) != 1 || str(get(row, "kind")) != "STARTER" ||
+        !parseRef(get(row, "resource"), resource) || !(resource == starterFish)) {
+      starterReport = {};
+      return;
+    }
     starterReport.message = std::move(packet);
   } else if (acceptStarterResponse(doc.get(), 0) && !starterReport.receipt.empty()) {
     starterReport.receiptStored = true;
@@ -1186,6 +1204,7 @@ void prepare() {
   recent = std::move(saved);
   currentFrame = std::move(picture);
   if (!current.starterGranted) restoreStarterPacket();
+  else clearStarterPacket();
 }
 
 std::shared_ptr<const Frame> frame() {
@@ -1195,6 +1214,11 @@ std::shared_ptr<const Frame> frame() {
 
 void rendered(const std::shared_ptr<const Frame>&frame){
   std::lock_guard<std::mutex> guard(stateMutex);shownFrame=frame;
+}
+
+bool sceneBusy() {
+  std::lock_guard<std::mutex> guard(stateMutex);
+  return running;
 }
 
 bool validCommand(const std::string &id, const cJSON *payload) {
@@ -1356,8 +1380,15 @@ void starterSessionStarted() {
 bool starterCommitPending() { return !starterReport.receipt.empty(); }
 
 bool starterBlocksFarmAdmission() {
-  // 未分配本地代次时，已发出的 STARTER 独占 seq=1，防止先到的普通命令抢用。
-  return starterCommitPending() || (!starterReport.message.empty() && !farm::visual());
+  // 含尚未发出首报及被拒绝后的退避期，普通操作不能抢占首个结果序号。
+  std::lock_guard<std::mutex> guard(stateMutex);
+  return !current.starterGranted;
+}
+
+// 在鱼场恢复后、网络任务启动前执行。已建场的旧设备只清残留展示鱼，不再领取。
+void recoverStarter() {
+  if (!currentFrame || current.starterGranted || !farm::storageReady()) return;
+  if (starterCommitPending() || farm::visual()) starterMessage(0, 0);
 }
 
 std::string starterMessage(uint64_t now, uint64_t stamp) {
@@ -1366,18 +1397,48 @@ std::string starterMessage(uint64_t now, uint64_t stamp) {
     std::lock_guard<std::mutex> guard(stateMutex);
     if (!stateStore || !currentFrame || current.starterGranted) return {};
   }
-  if (starterCommitPending()) {
-    // 先保存 Core 回执，再写鱼场快照，最后提交布局。任一步失败都从同一回执继续。
-    if (!starterReport.receiptStored) starterReport.receiptStored = saveStarterPacket(starterReport.receipt);
-    if (starterReport.receiptStored &&
+  if (!farm::storageReady()) return {};
+  if (starterCommitPending() || farm::visual()) {
+    // 持久化已确认的回执，再提交鱼场和布局。已有存档包括捞空的鱼场，不能重复创建批次。
+    if (starterCommitPending() && !starterReport.receiptStored)
+      starterReport.receiptStored = saveStarterPacket(starterReport.receipt);
+    if ((!starterCommitPending() || starterReport.receiptStored) &&
         (!starterReport.grant || farm::registerStarter(*starterReport.grant)) && persistStarterGrant()) {
+      clearStarterPacket();
       starterReport = {};
     } else starterReport.next = now + kStarterStoreRetryMs;
     return {};
   }
 
-  // 没有待确认的旧请求时不发送首绑赠鱼；展示数量只由布局决定。
-  if(starterReport.message.empty())return {};
+  // 首帧上报和 getConfig 确认后由 MQTT worker 驱动。Core 裁定首任机主资格。
+  if (!stamp) return {};
+  if (starterReport.message.empty()) {
+    const auto id = uuid();
+    Json request(cJSON_CreateObject(), cJSON_Delete);
+    if (!request || !cJSON_AddNumberToObject(request.get(), "schemaVersion", 1) ||
+        !cJSON_AddStringToObject(request.get(), "reqId", id.c_str()) ||
+        !cJSON_AddStringToObject(request.get(), "type", farm::kReportFarm) ||
+        !cJSON_AddNumberToObject(request.get(), "ts", static_cast<double>(stamp))) {
+      starterReport.next = now + kStarterStoreRetryMs;
+      return {};
+    }
+    auto *payload = cJSON_AddObjectToObject(request.get(), "payload");
+    auto *changes = payload ? cJSON_AddArrayToObject(payload, "changes") : nullptr;
+    auto *row = changes ? appendObject(changes) : nullptr;
+    if (row && farm::addId(row, "seq", 1) && cJSON_AddStringToObject(row, "kind", "STARTER") &&
+        addRef(cJSON_AddObjectToObject(row, "resource"), starterFish) &&
+        cJSON_AddNumberToObject(row, "count", 1)) {
+      auto packet = json(request.get());
+      if (!packet.empty() && saveStarterPacket(packet)) {
+        starterReport.id = id;
+        starterReport.message = std::move(packet);
+      }
+    }
+    if (starterReport.message.empty()) {
+      starterReport.next = now + kStarterStoreRetryMs;
+      return {};
+    }
+  }
   starterReport.next = now + starterDelay();
   return starterReport.message;
 }
@@ -1399,14 +1460,17 @@ bool acceptStarterResponse(cJSON *doc, uint64_t now) {
     const auto status = str(get(payload, "status"));
     if (status == "REGISTERED") {
       farm::StarterGrant value;
-      if (!farm::readStarterGrant(payload, legacyGrant, value)) return true;
+      if (!farm::readStarterGrant(payload, starterFish, value) || value.batch.species != kStarterSpecies) {
+        ESP_LOGW(kTag, "starter response rejected: species, quantity, batch or rules");
+        return true;
+      }
       grant = std::move(value);
     } else if (status != "ALREADY_REGISTERED") return true;
   } else if (code != "STARTER_NOT_ELIGIBLE" &&
              !(code == "RESOURCE_CONFLICT" && message == "STARTER_NOT_ELIGIBLE")) {
     if (code.empty()) return true;
     // Core 会冻结明确拒绝的响应。绑定或服务恢复后换 ID，超时才重用原报文。
-    saveStarterPacket({});
+    clearStarterPacket();
     starterReport.id.clear();
     starterReport.message.clear();
     starterReport.next = now + (code == "UNSUPPORTED_TYPE" ? kStarterUnsupportedMs : starterDelay());

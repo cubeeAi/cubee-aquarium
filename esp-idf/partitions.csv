@@ -7,4 +7,5 @@ app1,     app,  ota_1,   0x150000,0x140000,
 # 从鱼缸固件未挂载的 SPIFFS 尾部留出两个扇区，原应用和可写 NVS 地址不变。
 spiffs,   data, spiffs,  0x290000,0x15E000,
 factory_nvs, data, nvs, 0x3EE000,0x2000, readonly
-coredump, data, coredump,0x3F0000,0x10000,
+# 仅供公共 OTA 保存接单记录和待上报进度，不能与系统 NVS 共用。
+ota_state,data, nvs,     0x3F0000,0x10000,

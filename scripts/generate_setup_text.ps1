@@ -45,7 +45,7 @@ function Get-SetupLabel([string]$Text, [int]$Pixels) {
 $labels = @(
     Get-SetupLabel '设备配网' 20
     Get-SetupLabel '手机连接热点' 16
-    Get-SetupLabel $apName 29
+    Get-SetupLabel $apName 24
     Get-SetupLabel $apKey 19
     Get-SetupLabel '浏览器打开' 16
     Get-SetupLabel '192.168.4.1' 27

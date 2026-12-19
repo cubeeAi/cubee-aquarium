@@ -56,7 +56,8 @@ Result pendingAck();
 void clearAck(const std::string &id);
 
 // 设备在可信校时前仍然按单调时间推进。软重启前额外写一次成长检查点。
-void checkpoint();
+// 升级预检要求已接单操作全部完成，写入失败或有未完成操作时拒绝升级。
+bool checkpoint(bool requireIdle = false);
 
 struct ReportCursor {
   uint64_t epoch = 0, revision = 0, acknowledged = 0, lastResultSeq = 0;

@@ -7,9 +7,10 @@ idf_component_register(SRCS ${lc3_sources} "reef_view.cpp" "reef_setup_screen.cp
          "reef_farm.cpp" "reef_farm_codec.cpp" "reef_farm_state.cpp"
          "services/network_recovery.cpp" "services/mqtt_protocol.cpp" "services/bounded_json.c"
     PRIV_INCLUDE_DIRS "."
-    PRIV_REQUIRES cubee_provisioning ${lc3_drivers} esp_lcd esp_driver_spi esp_driver_gpio esp_driver_uart esp_timer
+    PRIV_REQUIRES cubee_provisioning cubee_ota ${lc3_drivers} esp_lcd esp_driver_spi esp_driver_gpio esp_driver_uart esp_timer
                   esp_wifi esp_event esp_netif nvs_flash lwip mqtt json mbedtls
                   esp_app_format app_update esp_http_client spiffs
+    EMBED_TXTFILES "ota_public.pem"
     EMBED_FILES "assets/setup_text.bin" "../factory-attributes.json")
 idf_component_get_property(spiffs_dir spiffs COMPONENT_DIR)
 target_include_directories(${COMPONENT_LIB} PRIVATE "${spiffs_dir}" "${spiffs_dir}/spiffs/src")

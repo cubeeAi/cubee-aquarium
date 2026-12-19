@@ -73,6 +73,8 @@ public:
     std::string take(std::string *req_id = nullptr);
     // 缓存任务最终回执并释放在途名额；重连不会清空已完成结果。
     void complete(const std::string &req_id, const std::string &ack);
+    // 已接单的任务在最终回执生成前阻止 OTA 占用设备。
+    bool pending();
 
 private:
     enum class State { Empty, Reserved, Queued, Executing, Finished };

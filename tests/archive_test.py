@@ -54,14 +54,35 @@ bool store(FILE *f, const Bytes &src, size_t limit) {
 
 int main(int argc, char **argv) {
   assert(argc > 1);
+  // 出厂造景须压缩整个发布 ZIP。已存在的输出只核对，禁止覆盖。
+  if (argc == 4 && std::string(argv[1]) == "--deep-reef") {
+    FILE *raw = fopen(argv[2], "rb");
+    reef::Raq scene, storedScene;
+    assert(raw && reef::inspectRaq(raw, scene, true));
+    assert(scene.kind == unsigned(reef::Kind::Scene) && scene.key == "reef-v2-deep-reef");
+    FILE *out = fopen(argv[3], "rb");
+    if (!out) {
+      out = fopen(argv[3], "wb+x");
+      assert(out && reef::packOriginal(raw, out, scene.zipSize));
+    }
+    size_t stored = 0;
+    assert(reef::matchesOriginal(raw, out, scene.zipSize, stored));
+    assert(reef::inspectRaq(out, storedScene, true) && storedScene.key == scene.key &&
+           storedScene.kind == scene.kind && stored < scene.zipSize);
+    printf("PASS deep-reef ZIP %u -> RZP1 %zu bytes, lossless\n", scene.zipSize, stored);
+    fclose(out);
+    fclose(raw);
+    return 0;
+  }
   size_t before = 0, after = 0;
   for (int i = 1; i < argc; ++i) {
     FILE *raw = fopen(argv[i], "rb");
     reef::Raq original, echo;
     assert(raw && reef::inspectRaq(raw, original, true));
-    rewind(raw);
+    // 出厂背景是 RZP1，先按固件逻辑地址取回原始 ZIP，再测试分片写入。
+    reef::Archive input;
     Bytes src(original.zipSize);
-    assert(fread(src.data(), 1, src.size(), raw) == src.size());
+    assert(input.open(raw) && input.read(raw, nullptr, 0, src.data(), src.size()));
     FILE *f = tmpfile();
     assert(f && store(f, src, reef::kPackageBytes));
     size_t len = ftell(f);
@@ -121,22 +142,29 @@ int main(int argc, char **argv) {
   printf("PASS %d archives: %zu -> %zu bytes\n", argc - 1, before, after);
 }
 """
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("folders", nargs="*", type=Path)
-parser.add_argument("--export-factory-fish", type=Path, help="向新目录导出已验证的出厂鱼包，供满盘设备维护镜像使用")
-args = parser.parse_args()
-with tempfile.TemporaryDirectory(prefix="reef-archive-") as tmp:
-    work = Path(tmp)
-    (work / "esp_rom_crc.h").write_text(CRC)
-    (work / "test.cpp").write_text(TEST)
-    subprocess.run(["c++", "-std=c++17", "-O2", "-I", str(work), "-I", str(SRC),
-                    "test.cpp", *[str(SRC / ("reef_" + name + ".cpp"))
-                                  for name in ("archive", "raq", "assets")], "-o", "check"],
-                   cwd=work, check=True)
-    for index, folder in enumerate([ROOT / "esp-idf/factory", *args.folders]):
-        env = os.environ.copy()
-        env.pop("REEF_EXPORT_VERIFIED_FISH", None)
-        if not index and args.export_factory_fish:
-            args.export_factory_fish.mkdir()
-            env["REEF_EXPORT_VERIFIED_FISH"] = str(args.export_factory_fish)
-        subprocess.run([str(work / "check"), *sorted(folder.glob("*.zip"))], env=env, check=True)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folders", nargs="*", type=Path)
+    parser.add_argument("--export-factory-fish", type=Path, help="向新目录导出已验证的出厂鱼包，供满盘设备维护镜像使用")
+    parser.add_argument("--deep-reef", type=Path, metavar="ZIP", help="从发布 ZIP 生成或复核出厂深蓝礁区")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="reef-archive-") as tmp:
+        work = Path(tmp)
+        (work / "esp_rom_crc.h").write_text(CRC)
+        (work / "test.cpp").write_text(TEST)
+        subprocess.run(["c++", "-std=c++17", "-O2", "-I", str(work), "-I", str(SRC),
+                        "test.cpp", *[str(SRC / ("reef_" + name + ".cpp"))
+                                      for name in ("archive", "raq", "assets")], "-o", "check"],
+                       cwd=work, check=True)
+        factory = ROOT / "esp-idf/factory"
+        if args.deep_reef:
+            subprocess.run([str(work / "check"), "--deep-reef", str(args.deep_reef),
+                            str(factory / "389864960701759489.rzp")], check=True)
+        for index, folder in enumerate([factory, *args.folders]):
+            env = os.environ.copy()
+            env.pop("REEF_EXPORT_VERIFIED_FISH", None)
+            if not index and args.export_factory_fish:
+                args.export_factory_fish.mkdir()
+                env["REEF_EXPORT_VERIFIED_FISH"] = str(args.export_factory_fish)
+            subprocess.run([str(work / "check"), *sorted(folder.glob("*.zip")),
+                            *sorted(folder.glob("*.rzp"))], env=env, check=True)

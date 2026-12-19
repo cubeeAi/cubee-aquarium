@@ -50,11 +50,15 @@ struct ReportCursor {
 
 // prepare 在 NVS 初始化后、网络启动前调用。不可写时仍可显示出厂布局。
 void prepare();
-// 在鱼场恢复后、网络启动前迁移旧素材。后续下载由版本标记保留。
+// 鱼场恢复后先续交已经持久化的首绑回执，普通重启无需等待网络。
+void recoverStarter();
+// 只有当前帧真正显示后，才能上报对应布局。
 void rendered(const std::shared_ptr<const Frame>&frame);
 std::shared_ptr<const Frame> frame();
 
 // MQTT 校验与排队由网络线程处理。存储、取址等待和 HTTPS 在单个场景任务内串行执行。
+// 包含串口触发的压缩和探测，资源写入期间不允许升级。
+bool sceneBusy();
 bool validCommand(const std::string &id, const cJSON *payload);
 std::string replay(const std::string &id);
 const char *submit(const std::string &id, const cJSON *payload);

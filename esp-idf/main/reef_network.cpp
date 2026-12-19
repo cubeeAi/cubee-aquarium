@@ -365,6 +365,8 @@ esp_err_t reefRunStation() {
 }
 
 esp_err_t reefOpenProvisioning() {
+  std::lock_guard<std::mutex> control(reefControlMutex);
+  if (reefUpdating()) return ESP_ERR_INVALID_STATE;
   std::lock_guard<std::mutex> guard(lock);
   if (!worker) return ESP_ERR_INVALID_STATE;
   if (portalReady || portalCloseAfter) return ESP_OK;

@@ -110,14 +110,18 @@ void handleUart() {
       std::printf("PHONE_SCAN_REQUEST %s\n", esp_err_to_name(status));
     } else if (command.compare(0, 12, "ASSET_PROBE ") == 0 ||
                command.compare(0, 12, "SCENE_PROBE ") == 0) {
+      std::lock_guard<std::mutex> control(reefControlMutex);
+      if (reefUpdating()) { std::printf("PHONE_ASSET_PROBE BUSY\n"); continue; }
       const size_t sep = command.find(' ', 12);
       const char *error = sep == std::string::npos ? "BAD_PAYLOAD" :
           reef::probeResource({command.substr(12, sep - 12), command.substr(sep + 1)}, command[0] == 'S');
       std::printf("PHONE_ASSET_PROBE %s\n", error ? error : "STARTED");
     } else if (command == "COMPACT_FISH") {
-      const char *error = reef::compactFishCache();
+      std::lock_guard<std::mutex> control(reefControlMutex);
+      const char *error = reefUpdating() ? "BUSY" : reef::compactFishCache();
       std::printf("PHONE_COMPACT_FISH %s\n", error ? error : "STARTED");
     } else if (command == "REBOOT") {
+      if (reefUpdating()) { std::printf("PHONE_REBOOT BUSY\n"); continue; }
       if (networkReady) {
         reefRequestLocalReboot();
       } else {

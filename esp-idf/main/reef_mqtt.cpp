@@ -16,7 +16,9 @@
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
-#include "esp_ota_ops.h"
+#include "cubee_ota.h"
+#include "services/ota_receipts.h"
+#include <sys/time.h>
 #include "esp_random.h"
 #include "esp_sntp.h"
 #include "esp_system.h"
@@ -26,7 +28,15 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 
+// OTA 的占用标记覆盖组件 acquire 返回到内部 busy 置位之间的窗口。
+std::mutex reefControlMutex;
 namespace {
+extern const char otaPublicKey[] asm("_binary_ota_public_pem_start");
+std::atomic<bool> otaReserved{false}, timeTrusted{false};
+std::atomic<unsigned> otaSession{0};
+ReefOtaReceipts otaReceipts;
+bool otaReady = false, screenReady = false, fallbackReady = false;
+cubee_version_t fallbackVersion{};
 using mqtt_protocol::Json;
 constexpr char kTag[] = "reef_mqtt";
 constexpr char kFactoryPartition[] = "factory_nvs", kFactoryNamespace[] = "factory_cfg";
@@ -49,7 +59,7 @@ struct Incoming {
 };
 
 Identity identity;
-std::string cmdTopic, respTopic, ackTopic, reqTopic, telemetryTopic;
+std::string cmdTopic, respTopic, ackTopic, reqTopic, telemetryTopic, eventTopic;
 esp_mqtt_client_handle_t mqtt = nullptr;
 std::mutex lock;
 deskbuddy_network::ConnectionState session;
@@ -85,7 +95,7 @@ struct ReportSchedule {
 std::atomic<int> sceneMessage{-1};
 int rebootMessage = -1, lastPublished = -1;
 bool rebootAcked = false;
-uint64_t rebootDeadline = 0;
+std::atomic<uint64_t> rebootDeadline{0};
 std::string lastRebootAck, sceneAck;
 uint64_t sceneAckAt = 0;
 
@@ -141,57 +151,72 @@ Json reportEnvelope(std::time_t stamp) {
   return doc;
 }
 
-// 在本次启动第一次联网时生成 UUID，MQTT 重连仍使用同一个 bootId。
-const char *bootId() {
-  static char id[37]{};
-  if (!id[0]) {
-    uint8_t bytes[16]{};
-    esp_fill_random(bytes, sizeof bytes);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    std::snprintf(id, sizeof id, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-                  bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                  bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+// 公共组件在自己的工作任务内调用。沿用唯一的 TLS 客户端、QoS 1 与原始回执主题。
+// 客户端在首个会话前创建，stop 后也保留。断开或换代即作废原连接票据。
+bool publishOta(void *, uint64_t generation, cubee_ota_kind_t kind, const char *wire, uint32_t ticket) {
+  if (!wire || !*wire || !generation || generation != otaSession.load()) return false;
+  const auto &topic = kind == CUBEE_OTA_ACK ? ackTopic :
+                      kind == CUBEE_OTA_EVENT ? eventTopic : telemetryTopic;
+  if (ticket) {
+    std::lock_guard<std::mutex> guard(lock);
+    if (generation != otaSession.load()) return false;
+    otaReceipts.begin();
   }
-  return id;
+  // 不在 MQTT 回调锁内调用 ESP-MQTT，避免与正在分发事件的客户端锁互等。
+  const int mid = enqueue(topic, wire);
+  std::lock_guard<std::mutex> guard(lock);
+  if (generation != otaSession.load()) return false;
+  if (ticket && otaReceipts.finish(mid, ticket)) cubee_ota_puback(generation, ticket);
+  return mid > 0;
 }
 
-// 按现有 versionInfo 物模型报告运行中的固件版本、分区和实际 UTC 时间。
-bool publishVersionReport(std::time_t stamp) {
-  // 同一产品的两种板卡共用产品型号，芯片字段按实际编译目标上报。
-#if CONFIG_IDF_TARGET_ESP32S3
-  constexpr char chipModel[] = "ESP32-S3";
-#else
-  constexpr char chipModel[] = "ESP32";
-#endif
-  std::tm utc{};
-  char reportedAt[21]{};
-  if (!gmtime_r(&stamp, &utc) || !std::strftime(reportedAt, sizeof reportedAt, "%Y-%m-%dT%H:%M:%SZ", &utc))
-    return false;
+// 与普通命令接单、串口维护、配网和重启共用一个入口锁。后台操作完成前不切换应用槽。
+bool acquireOta(void *) {
+  std::lock_guard<std::mutex> control(reefControlMutex);
+  if (!ready || reefUpdating() || localReboot || rebootDeadline || reefProvisioningOpen() ||
+      commandInbox.pending() || reef::sceneBusy() || !reef::farm::checkpoint(true)) return false;
+  otaReserved = true;
+  return true;
+}
 
-  auto doc = reportEnvelope(stamp);
-  if (!doc) return false;
-  auto *version = cJSON_AddObjectToObject(doc.get(), "versionInfo");
-  if (!version) return false;
-  auto *hardware = cJSON_AddObjectToObject(version, "hardware");
-  auto *boot = cJSON_AddObjectToObject(version, "boot");
-  auto *modules = cJSON_AddArrayToObject(version, "modules");
-  Json module(cJSON_CreateObject(), cJSON_Delete);
-  if (!hardware || !boot || !modules || !module ||
-      !cJSON_AddNumberToObject(version, "schemaVersion", 1) ||
-      !cJSON_AddStringToObject(version, "reportedAt", reportedAt) ||
-      !cJSON_AddStringToObject(hardware, "model", "CB-AQM-001") ||
-      !cJSON_AddStringToObject(hardware, "chipModel", chipModel) ||
-      !cJSON_AddStringToObject(boot, "bootId", bootId()) ||
-      !cJSON_AddStringToObject(module.get(), "moduleCode", "MAIN") ||
-      !cJSON_AddStringToObject(module.get(), "artifactType", "FIRMWARE") ||
-      !cJSON_AddStringToObject(module.get(), "version", esp_app_get_description()->version))
-    return false;
-  const auto *running = esp_ota_get_running_partition();
-  if (running && !cJSON_AddStringToObject(boot, "appSlot", running->label)) return false;
-  if (!cJSON_AddItemToArray(modules, module.get())) return false;
-  module.release();
-  return enqueue(telemetryTopic, serialize(doc.get())) >= 0;
+// 在首帧结果已知后执行本地自检。无线电保护期、无路由器或平台离线均不影响回滚判定。
+void prepareOta(bool displayed) {
+#if CONFIG_IDF_TARGET_ESP32S3
+  constexpr char chip[] = "ESP32-S3";
+#else
+  constexpr char chip[] = "ESP32";
+#endif
+  screenReady = displayed;
+  cubee_ota_config_t cfg{};
+  cfg.device_id = identity.device.c_str();
+  cfg.product_key = identity.product.c_str();
+  cfg.hardware_model = "CB-AQM-001";
+  cfg.chip_model = chip;
+  cfg.public_key_pem = otaPublicKey;
+  cfg.slot_limit = 0x140000;
+  cfg.session = [](void *) -> uint64_t { return otaSession.load(); };
+  cfg.utc_ms = [](void *) -> int64_t {
+    timeval tv{};
+    if (!timeTrusted || gettimeofday(&tv, nullptr) || tv.tv_sec < kEarliestTime) return 0;
+    return int64_t(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+  };
+  cfg.publish = publishOta;
+  cfg.acquire = acquireOta;
+  cfg.release = [](void *) { otaReserved = false; };
+  cfg.self_test = [](void *) {
+    if (!screenReady || !reef::frame() || !reef::farm::storageReady()) return false;
+    auto farm = reef::farm::visual();
+    if (farm) for (const auto &batch : farm->batches) if (!batch.sprite) return false;
+    return true;
+  };
+  otaReady = identity.product == "CYBRAQUARIUM" && cubee_ota_init(&cfg);
+  if (otaReady) {
+    ESP_LOGI(kTag, "OTA ready chip=%s slot_limit=%lu", chip, (unsigned long)cfg.slot_limit);
+  } else {
+    // 旧分区表的板子仍可上报版本，禁止在缺少持久状态时接收升级。
+    fallbackReady = cubee_version_init(&fallbackVersion, cfg.hardware_model, chip, false);
+    ESP_LOGW(kTag, "OTA unavailable, check product, ota_state and bootloader");
+  }
 }
 
 // STA 有 IP 时才会上报。AP 记录读取失败时省略 RSSI，配网窗口变化时只补报该字段。
@@ -266,8 +291,11 @@ void publishReports(uint64_t now, bool hasStationIp) {
   const std::time_t stamp = std::time(nullptr);
   publishSceneReport(now, stamp);
   if (!reef::starterCommitPending()) publishFarmReport(now, stamp);
-  if (!reports.versionSent && now >= reports.versionAt) {
-    reports.versionSent = publishVersionReport(stamp);
+  // 正常版本与 OTA 终态由公共组件按顺序发送，旧板才单独补报版本。
+  if (fallbackReady && !reports.versionSent && now >= reports.versionAt) {
+    auto *json = cubee_version_report(&fallbackVersion, stamp);
+    reports.versionSent = json && enqueue(telemetryTopic, json) > 0;
+    cJSON_free(json);
     reports.versionAt = now + kReportRetryMs;
     if (reports.versionSent) ESP_LOGI(kTag, "versionInfo queued");
   }
@@ -308,6 +336,18 @@ void acceptCommand(const std::string &payload) {
   const std::string type = field(doc.get(), "type");
   if (!mqtt_protocol::valid_envelope(doc.get())) {
     reject(id, "BAD_PAYLOAD", "invalid command envelope");
+    return;
+  }
+  // 升级原文只投递给组件，不能经过普通指令的提前 ACCEPTED 和重放缓存。
+  if (type == "ota.switch") {
+    if (!otaReady) reject(id, "UNSUPPORTED_TYPE", "OTA unavailable");
+    else if (id.size() > 127) reject(id, "BAD_PAYLOAD", "OTA reqId too long");
+    else if (!cubee_ota_submit(payload.data(), payload.size())) reject(id, "BUSY", "OTA queue unavailable");
+    return;
+  }
+  std::lock_guard<std::mutex> control(reefControlMutex);
+  if (reefUpdating()) {
+    reject(id, "BUSY", "OTA in progress");
     return;
   }
   if (type == reef::farm::kApplyFarm) {
@@ -389,7 +429,6 @@ void executeCommand() {
     const bool ok = reefOpenProvisioning() == ESP_OK;
     ack = makeAck(id, ok, ok ? "DONE" : "BUSY", ok ? "Wi-Fi setup opened" : "Wi-Fi setup unavailable");
   }
-  commandInbox.complete(id, ack);
   if (reboot && !ack.empty() && ack == lastRebootAck) {
     // 回调记录最新 PUBACK。enqueue 在状态锁之外，避免反向等待 MQTT 客户端锁。
     const int messageId = enqueue(ackTopic, ack);
@@ -400,6 +439,7 @@ void executeCommand() {
   } else {
     enqueue(ackTopic, ack);
   }
+  commandInbox.complete(id, ack);
 }
 
 /** 共用 getConfig 请求契约，重试复用同一个请求身份和原始报文。 */
@@ -465,7 +505,7 @@ void acceptResponse(const std::string &payload) {
 // MQTT SDK 回调只推进传输状态、订阅和有界收包。解析、NVS、重启由 worker 完成。
 void eventHandler(void *, esp_event_base_t, int32_t id, void *data) {
   auto *event = static_cast<esp_mqtt_event_handle_t>(data);
-  if (!event) return;
+  if (!event || event->client != mqtt) return;
   if (id == MQTT_EVENT_CONNECTED) {
     {
       std::lock_guard<std::mutex> guard(lock);
@@ -483,19 +523,26 @@ void eventHandler(void *, esp_event_base_t, int32_t id, void *data) {
       const int grant = event->data && event->data_len == 1
           ? static_cast<unsigned char>(event->data[0]) : -1;
       if (session.subscription_acknowledged(event->msg_id, grant)) {
+        if (!++sessionId) ++sessionId;
+        otaReceipts = {};
         ready = true;
-        ++sessionId;
+        otaSession = sessionId;
       }
       break;
     }
     case MQTT_EVENT_DISCONNECTED:
       session.mqtt_disconnected();
       ready = false;
+      otaSession = 0;
+      otaReceipts = {};
       assembler.reset();
       incoming.clear();
       break;
     case MQTT_EVENT_PUBLISHED:
       lastPublished = event->msg_id;
+      // 组件只向自身的有界队列投递票据，session 回调只读原子变量。
+      if (auto ticket = otaReceipts.published(event->msg_id))
+        cubee_ota_puback(otaSession.load(), ticket);
       if(event->msg_id==sceneMessage.load())printf("REEF_RESOURCE_PUBACK mid=%d\n",event->msg_id);
       if (event->msg_id == rebootMessage) rebootAcked = true;
       break;
@@ -554,6 +601,8 @@ void stopClient() {
   {
     std::lock_guard<std::mutex> guard(lock);
     ready = false;
+    otaSession = 0;
+    otaReceipts = {};
     session.lost_ip();
   }
   if (started) {
@@ -568,7 +617,10 @@ void stopClient() {
 }
 } // namespace
 
-void reefMqttPrepare() {
+bool reefUpdating() { return otaReserved || cubee_ota_busy(); }
+
+// 身份和 OTA 恢复仅在主任务启动时执行一次，SNTP 仍等网络接口准备好再初始化。
+void reefDevicePrepare(bool displayed) {
   if (nvs_flash_init_partition(kFactoryPartition) != ESP_OK) return;
   nvs_handle_t factory;
   if (nvs_open_from_partition(kFactoryPartition, kFactoryNamespace, NVS_READONLY, &factory) != ESP_OK) return;
@@ -594,12 +646,17 @@ void reefMqttPrepare() {
   ackTopic = base + "/cmd/ack";
   reqTopic = base + "/req";
   telemetryTopic = base + "/telemetry";
+  eventTopic = base + "/event";
+  prepareOta(displayed);
   nvs_handle_t runtime;
   if (nvs_open("reef_mqtt", NVS_READONLY, &runtime) == ESP_OK) {
     lastRebootAck = readString(runtime, "reboot_v1", 768);
     nvs_close(runtime);
   }
+}
 
+void reefMqttPrepare() {
+  if (identity.broker.empty()) return;
   // 出厂时间源独占槽位。未指定时先预置备用域名，若 DHCP 下发 NTP 地址，
   // lwIP 会在获取 IP 前用该地址替换同一槽位并清除域名。取到 IP 后才启动授时。
   const bool useDhcp = identity.timeHost.empty();
@@ -609,14 +666,16 @@ void reefMqttPrepare() {
   timeConfig.wait_for_sync = false;
   timeConfig.start = false;
   // 只有 SNTP 同步回调建立可信墙钟，开机默认时间或时间门槛无法证明断电时长。
-  timeConfig.sync_cb = [](timeval *) { reef::farm::clockSynchronized(); };
+  timeConfig.sync_cb = [](timeval *) { reef::farm::clockSynchronized(); timeTrusted = true; };
   const esp_err_t result = esp_netif_sntp_init(&timeConfig);
   timeService = result == ESP_OK;
   if (!timeService) ESP_LOGW(kTag, "SNTP init failed: %s", esp_err_to_name(result));
 }
 
 void reefRequestLocalReboot() {
-  localReboot = true;
+  std::lock_guard<std::mutex> control(reefControlMutex);
+  if (!reefUpdating()) localReboot = true;
+  else ESP_LOGW(kTag, "local reboot blocked by OTA");
 }
 
 void reefMqttTick(bool hasStationIp) {
@@ -731,8 +790,9 @@ void reefMqttTick(bool hasStationIp) {
   }
   executeCommand();
   // getConfig 验证设备身份，已安装资源和布局先进入遥测队列。机主绑定以 Core 判定为准。
-  if (!config.id.empty() && config.json.empty() && reports.scene.layout) {
-    const auto starter = reef::starterMessage(now, std::time(nullptr));
+  if (timeTrusted && !config.id.empty() && config.json.empty() && reports.scene.layout) {
+    std::lock_guard<std::mutex> control(reefControlMutex);
+    const auto starter = reefUpdating() ? std::string{} : reef::starterMessage(now, std::time(nullptr));
     if (!starter.empty() && enqueue(reqTopic, starter) >= 0)
       ESP_LOGI(kTag, "STARTER queued request=reportFishFarmChanges seq=1");
   }
