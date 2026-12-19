@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 
@@ -62,27 +63,32 @@ class ShakeDetector {
     bool initialized=false, shaking=false;
 };
 
-// 同一加速度计按 500 Hz 采样。相邻样本的最大轴差用于识别短冲击，
-// 刻意避开摇晃检测使用的低频重力偏移。所有时间差按无符号毫秒计，允许回绕。
-// 双击需要等待下一下，五连敲达到门槛即确认。后续敲击留在同一组，不再触发。
+// 双击等待停手，五连敲达到门槛即确认。后续敲击留在同一组，不再触发。
 enum class TapAction : uint8_t { None, Feed, Setup };
 
 class TapDetector {
  public:
-    // 时间相减使用无符号毫秒。只记录同一次冲击首次过门槛的样本，
-    // 较弱的前沿不会抢先把后续峰值判成回弹。断采和摇晃清空未确认的计数。
-    TapAction update(uint32_t now, int delta, bool shaking) {
+    // 与摇晃检测共用三轴原始值，按 500 Hz 输入。断采重建重力方向，
+    // 摇晃及恢复期仍跟踪基线，但不能把这段时间的冲击带入下一组。
+    TapAction update(uint32_t now, int16_t x, int16_t y, int16_t z, bool shaking) {
+        const int16_t axes[] = {x, y, z};
         const uint32_t gap = now - previous;
         previous = now;
-        if (!initialized || gap > 20 || shaking) {
+        impulse = 0;
+        if (!initialized || gap > 20) {
             initialized = true;
+            for (int i=0; i<3; ++i) gravity[i] = recent[i] = last[i] = axes[i];
             count = 0;
+            pending = false;
             peakAt = now;
-            if (shaking) { recovering = true; shakeAt = now; }
+        }
+        if (shaking) { recovering = true; shakeAt = now; }
+        if (recovering && now - shakeAt >= 1350) recovering = false;
+        const bool hit = detectImpact(now, gap, axes);
+        if (recovering) {
+            count = 0;
             return TapAction::None;
         }
-        if (recovering && now - shakeAt < 1350) return TapAction::None;
-        recovering = false;
         if (cooling && now - fedAt >= 1200) cooling = false;
 
         // 第三下后屏幕已提示配网，多留一点时间让人看清提示再接着敲。
@@ -97,26 +103,91 @@ class TapDetector {
             }
             count = 0;
         }
-        // 以约 85 mg 的轴差识别轻敲，独立冲击间要留出 32 ms 无峰值的间隔。
-        // 同一次敲击的连续振铃不延长组内计时，也不重复计数。
-        if (delta >= 700) {
-            const bool quiet = now - peakAt >= 32;
-            peakAt = now;
-            if (quiet && (!count || now - lastAt >= 100)) {
-                ++hits;
-                lastAt = now;
-                if (count < 5 && ++count == 5) return TapAction::Setup;
-            }
+        if (hit && (!count || now - lastAt >= 100)) {
+            ++hits;
+            lastAt = now;
+            if (count < 5 && ++count == 5) return TapAction::Setup;
         }
         return action;
     }
+    int delta() const { return impulse; }
+    uint32_t rejected() const { return rejectedHits; }
     uint32_t taps() const { return hits; }
     uint8_t streak() const { return count; }
 
  private:
+    // 短周期跟踪机身运动，长周期估计安装姿态。比较冲击前和余振后的
+    // 两条基线，拦住横移中夹杂的竖直颠簸，也能识别从静止突然起步。
+    bool moving() const {
+        constexpr float limit = .040f * 8192.f;
+        float offset = 0;
+        for (int i=0; i<3; ++i) {
+            const float d = recent[i] - gravity[i];
+            offset += d*d;
+        }
+        return offset > limit*limit;
+    }
+
+    // 棱镜朝上时板载 Z 轴也可能是斜的。沿重力方向统计短冲击的能量，
+    // 避免把横移急停或桌面摩擦当成敲击。回弹只延长静默期，不重开窗口。
+    bool detectImpact(uint32_t now, uint32_t gap, const int16_t *axes) {
+        int diff[3];
+        for (int i=0; i<3; ++i) {
+            diff[i] = int(axes[i]) - last[i];
+            last[i] = axes[i];
+            impulse = std::max(impulse, std::abs(diff[i]));
+        }
+        if (recovering) pending = false;
+        if (impulse >= 700) {
+            if (!pending && !recovering && now - peakAt >= 32) {
+                pending = true;
+                onset = now;
+                inMotion = moving();
+                power = projected = 0;
+                samples = 0;
+            }
+            peakAt = now;
+        }
+        const float fast = gap / (16.f + gap);
+        const float slow = gap / (220.f + gap);
+        for (int i=0; i<3; ++i) {
+            recent[i] += (axes[i] - recent[i]) * fast;
+            if (!pending) gravity[i] += (axes[i] - gravity[i]) * slow;
+        }
+        if (!pending) return false;
+
+        // 观察 24 ms，期间冻结重力方向。用能量占比判断方向，无需开方，
+        // 不让受调度延迟影响的少量孤立读数直接决定是否配网。
+        float dot = 0;
+        for (int i=0; i<3; ++i) {
+            dot += diff[i] * gravity[i];
+            power += float(diff[i]) * diff[i];
+        }
+        projected += dot * dot;
+        ++samples;
+        if (now - onset < 24) return false;
+        pending = false;
+
+        float norm = 0;
+        for (float v : gravity) norm += v*v;
+        if (inMotion || moving()) {
+            // 清掉位移前的未决手势，防止搬动前后的敲击拼成一组。
+            count = 0;
+        } else if (samples >= 6 && norm > 0 && projected >= .55f * norm * power) {
+            return true;
+        }
+        ++rejectedHits;
+        return false;
+    }
+
+    int16_t last[3]{};
+    float gravity[3]{}, recent[3]{}, power=0, projected=0;
+    int impulse=0;
+    unsigned samples=0;
+    uint32_t onset=0, rejectedHits=0;
     uint32_t previous=0, peakAt=0, lastAt=0, shakeAt=0, fedAt=0, hits=0;
     uint8_t count=0;
-    bool initialized=false, recovering=false, cooling=false;
+    bool initialized=false, recovering=false, cooling=false, pending=false, inMotion=false;
 };
 
 // 只跨任务传递剩余敲击提示和一次性动作，采样任务不访问网络。

@@ -19,7 +19,7 @@ struct Snapshot {
     Motion motion;
     bool ready=false;
     int16_t axes[3]{};
-    uint32_t samples=0, turns=0, events=0, taps=0, doubles=0, feedAt=0;
+    uint32_t samples=0, turns=0, events=0, taps=0, rejected=0, doubles=0, feedAt=0;
     uint32_t retries=0, readErrors=0, gapMs=0;
     int impulse=0;
     float peak=0;
@@ -65,7 +65,7 @@ esp_err_t configure() {
 esp_err_t sampleUntilError() {
     // 重连时保留本次开机的累计计数，不继承断采前的重力、未配对敲击和受惊状态。
     portENTER_CRITICAL(&lock);
-    const uint32_t turns = state.turns, events = state.events, taps = state.taps;
+    const uint32_t turns = state.turns, events = state.events, taps = state.taps, rejected = state.rejected;
     portEXIT_CRITICAL(&lock);
     uint32_t previousAt = 0;
     bool first = true;
@@ -92,12 +92,8 @@ esp_err_t sampleUntilError() {
         }
         failures = 0;
         const uint32_t now = esp_timer_get_time()/1000;
-        int delta = 0;
-        for (int i=0; i<3; ++i) {
-            const int16_t value = int16_t(raw[2*i] | (uint16_t(raw[2*i+1]) << 8));
-            delta = std::max(delta, std::abs(int(value)-axes[i]));
-            axes[i] = value;
-        }
+        for (int i=0; i<3; ++i)
+            axes[i] = int16_t(raw[2*i] | (uint16_t(raw[2*i+1]) << 8));
         if (first || now - sampledAt >= 32) {
             sampledAt = now;
             const bool active = detector.update(now, axes[0], axes[1], axes[2]);
@@ -105,11 +101,11 @@ esp_err_t sampleUntilError() {
                 ESP_LOGI(tag, "shake=%d turns=%u", int(active), unsigned(turns+detector.reversals()));
             shaking = active;
         }
-        const auto action = tap.update(now, delta, shaking);
+        const auto action = tap.update(now, axes[0], axes[1], axes[2], shaking);
         const float peak = detector.takePeak();
         portENTER_CRITICAL(&lock);
         if (!first) {
-            state.impulse = std::max(state.impulse, delta);
+            state.impulse = std::max(state.impulse, tap.delta());
             state.gapMs = std::max(state.gapMs, now-previousAt);
         }
         state.ready = true;
@@ -119,6 +115,7 @@ esp_err_t sampleUntilError() {
         state.turns = turns + detector.reversals();
         state.events = events + detector.events();
         state.taps = taps + tap.taps();
+        state.rejected = rejected + tap.rejected();
         state.motion.shaking = shaking;
         // 只在计数变化时记录采样时间。日志由显示任务输出，不在 2 ms 采样中打印。
         if (state.motion.streak != tap.streak()) {
@@ -194,10 +191,10 @@ void reportMotion() {
     state.gapMs = 0;
     portEXIT_CRITICAL(&lock);
     ESP_LOGI(tag, "ready=%d samples=%u xyz=%d,%d,%d peak_mg=%d turns=%u events=%u active=%d "
-             "impulse_mg=%d taps=%u doubles=%u gap_ms=%u read_errors=%u retries=%u",
+             "impulse_mg=%d taps=%u doubles=%u rejected=%u gap_ms=%u read_errors=%u retries=%u",
              int(s.ready), unsigned(s.samples), int(s.axes[0]), int(s.axes[1]), int(s.axes[2]),
              int(std::sqrt(s.peak)*1000.f/8192.f), unsigned(s.turns), unsigned(s.events),
              int(s.motion.shaking), s.impulse*1000/8192, unsigned(s.taps), unsigned(s.doubles),
-             unsigned(s.gapMs), unsigned(s.readErrors), unsigned(s.retries));
+             unsigned(s.rejected), unsigned(s.gapMs), unsigned(s.readErrors), unsigned(s.retries));
 }
 }  // namespace m2
