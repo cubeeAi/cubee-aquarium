@@ -80,6 +80,7 @@ class TapDetector {
             for (int i=0; i<3; ++i) gravity[i] = recent[i] = last[i] = axes[i];
             count = 0;
             pending = false;
+            vibration = 0;
             peakAt = now;
         }
         if (shaking) { recovering = true; shakeAt = now; }
@@ -103,7 +104,7 @@ class TapDetector {
             }
             count = 0;
         }
-        if (hit && (!count || now - lastAt >= 100)) {
+        if (hit && (!count || now - lastAt >= minInterval)) {
             ++hits;
             lastAt = now;
             if (count < 5 && ++count == 5) return TapAction::Setup;
@@ -116,6 +117,8 @@ class TapDetector {
     uint8_t streak() const { return count; }
 
  private:
+    static constexpr uint32_t minInterval = 100;
+
     // 短周期跟踪机身运动，长周期估计安装姿态。比较冲击前和余振后的
     // 两条基线，拦住横移中夹杂的竖直颠簸，也能识别从静止突然起步。
     bool moving() const {
@@ -138,11 +141,18 @@ class TapDetector {
             impulse = std::max(impulse, std::abs(diff[i]));
         }
         if (recovering) pending = false;
+        // 托盘摩擦的正负振动会在三轴均值里相互抵消。单独跟踪轴差的均方值，
+        // 用冲击前的背景判断是否静稳，当前样本不能把它自己判成干扰。
+        constexpr float noiseLimit = .017f * 8192.f;
+        const bool noisy = vibration > noiseLimit * noiseLimit;
+        // 沿用两击间最短间隔让余振衰减。两击之间即使没有大峰值，
+        // 连续摩擦或搬动也必须撤销未完成的动作，避免跨移动拼成五连敲。
+        if (!pending && count && now - lastAt >= minInterval && (noisy || moving())) count = 0;
         if (impulse >= 700) {
             if (!pending && !recovering && now - peakAt >= 32) {
                 pending = true;
                 onset = now;
-                inMotion = moving();
+                inMotion = noisy || moving();
                 power = projected = 0;
                 samples = 0;
             }
@@ -150,6 +160,10 @@ class TapDetector {
         }
         const float fast = gap / (16.f + gap);
         const float slow = gap / (220.f + gap);
+        // 与短周期基线共用 16 ms 时间常数。限幅只用于背景估计，
+        // 保留原始冲击强度和方向，避免一次重敲压住下一次正常敲击。
+        const float noise = std::min(float(impulse), .040f * 8192.f);
+        vibration += (noise * noise - vibration) * fast;
         for (int i=0; i<3; ++i) {
             recent[i] += (axes[i] - recent[i]) * fast;
             if (!pending) gravity[i] += (axes[i] - gravity[i]) * slow;
@@ -181,7 +195,7 @@ class TapDetector {
     }
 
     int16_t last[3]{};
-    float gravity[3]{}, recent[3]{}, power=0, projected=0;
+    float gravity[3]{}, recent[3]{}, power=0, projected=0, vibration=0;
     int impulse=0;
     unsigned samples=0;
     uint32_t onset=0, rejectedHits=0;

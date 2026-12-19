@@ -149,6 +149,40 @@ static void sliding() {
     }
 }
 
+// 按 15° 托盘实测姿态和五次误触间隔构造回放。摩擦振动在 Z 轴正负
+// 交替，均值接近静止且单独不足以过门槛。即使未受惊也不能累计敲击。
+static void trayMotion() {
+    TapDetector sliding, resting, interrupted;
+    unsigned feeds=0, setups=0;
+    const uint32_t start=std::numeric_limits<uint32_t>::max()-650;
+    for (uint32_t t=0; t<3200; t+=2) {
+        const bool bump=t==150 || t==328 || t==638 || t==742 || t==1028;
+        const int noise=(t/2)%2 ? 120 : -120;
+        const auto moved=sliding.update(start+t,2740,2214,7216+noise+(bump?1200:0),false);
+        assert(moved==TapAction::None && !sliding.streak());
+
+        // 相同姿态但托盘静止，先按实测节奏连敲再双击。第三、四击很近，
+        // 前一击的回弹不能打断下一击，配网只在第五下确认一次。
+        const bool hit=bump || t==2100 || t==2298;
+        const auto a=resting.update(start+t,2740,2214,7216+(hit?1200:0),false);
+        if (a==TapAction::Setup) {
+            assert(t==1052);
+            ++setups;
+        }
+        if (a==TapAction::Feed) ++feeds;
+
+        // 前四次确为敲击。只在第四、五击之间短暂摩擦，且第五击前已恢复
+        // 静止，不能把位移前后的动作拼成配网，也不能结算残留的双击。
+        const int vibration=(t>=880 && t<956) ? noise : 0;
+        const auto split=interrupted.update(start+t,2740,2214,7216+vibration+(bump?1200:0),false);
+        assert(split==TapAction::None);
+        if (t==766) assert(interrupted.streak()==4);
+        if (t==1052) assert(interrupted.streak()==1);
+    }
+    assert(sliding.taps()==0 && sliding.rejected()==5);
+    assert(resting.taps()==7 && feeds==1 && setups==1);
+}
+
 // 按鱼的稳定编号追踪位移，不能把景深排序变化算作游速。
 static float travel(Ocean &o, int frames) {
     float total=0;
@@ -172,6 +206,7 @@ int main(){
     tapping();
     provisioning();
     sliding();
+    trayMotion();
     reef::Raq w{};
     w.period=3000;w.slow=1800;w.gain=20;
     for(auto &l:w.lanes){l[0]=120;l[1]=112;l[2]=90;l[3]=70;l[4]=32;}
