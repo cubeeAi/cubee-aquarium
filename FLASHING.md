@@ -4,7 +4,7 @@
 
 ## 构建
 
-进入已激活 ESP-IDF 的终端，在仓库根目录运行：
+启用 ESP-IDF 5.5.3 的组件管理器。首次构建需能读取 [Cubee 固件公共组件](https://github.com/cubeeAi/cubee-device-esp-idf/tree/v0.4.0/components/cubee_provisioning)。清单固定 v0.4.0 的提交，两个目标各自使用 `esp-idf/dependencies.lock.<芯片型号>`。在已激活的终端进入仓库根目录运行以下命令。
 
 ```sh
 python3 scripts/build.py
@@ -46,4 +46,4 @@ idf.py -B build-network -p PORT spiffs-flash
 
 ## 首次启动
 
-手机连接 PocketReef 热点（密码 Reef-258614），打开 [Wi-Fi 配网页](http://192.168.4.1/wifi)。已有配网的设备可长按 BOOT 两秒重新打开配网窗口。串口监视器使用 115200，发送 NET_STATE 可查看连接状态。
+手机连接 PocketReef 热点（密码 Reef-258614），打开 [Wi-Fi 配网页](http://192.168.4.1/)。已有配网的设备可长按 BOOT 两秒重新打开配网窗口。LC3 可保持平放，连续轻敲五下或更多，建议每下间隔 0.2～0.3 秒，第五下即开启配网。出现「手机连接热点」后按屏幕指引操作。已配网时，3 分钟内未提交新网络会自动恢复原连接和鱼缸画面。串口监视器使用 115200，发送 NET_STATE 可查看连接状态。

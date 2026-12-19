@@ -7,6 +7,7 @@ constexpr uint32_t kRadioStableMs = 20000;
 uint8_t radioTrial = 0;
 uint32_t radioSince = 0, buttonSince = 0;
 bool networkReady = false, networkWanted = false;
+bool setupRequested = false, buttonHandled = false;
 bool uartReady = false;
 std::string serialCommand;
 
@@ -133,7 +134,13 @@ void handleUart() {
   }
 }
 
-/** 无线电稳定 20 秒后解除启动保护，BOOT 长按可打开配网窗口。 */
+// 保护等待期间先唤醒无线电，等网络任务就绪后再交付本次明确的配网请求。
+void requestSetup() {
+  setupRequested = true;
+  if (!networkReady) networkWanted = true;
+}
+
+/** 无线电稳定 20 秒后解除启动保护，BOOT 长按与五连敲共享配网入口。 */
 void tickLocalControls(uint32_t now) {
   // 屏幕循环只检查到期时间。无符号差值兼容毫秒计数回绕，手动请求可跳过退避。
   const uint32_t elapsed = now - radioSince;
@@ -150,11 +157,18 @@ void tickLocalControls(uint32_t now) {
   }
   if (gpio_get_level(GPIO_NUM_0) == 0) {
     if (!buttonSince) buttonSince = now;
-    if (now - buttonSince > 2000) {
-      if (!networkReady) networkWanted = true;
-      else if (reefOpenProvisioning() == ESP_OK) std::printf("PHONE_WIFI_SETUP_OPEN\n");
-      buttonSince = now;
+    if (!buttonHandled && now - buttonSince >= 2000) {
+      buttonHandled = true;
+      requestSetup();
     }
-  } else buttonSince = 0;
+  } else {
+    buttonSince = 0;
+    buttonHandled = false;
+  }
+  if (networkReady && setupRequested) {
+    setupRequested = false;
+    const auto status = reefOpenProvisioning();
+    std::printf("PHONE_WIFI_SETUP_REQUEST %s\n",esp_err_to_name(status));
+  }
   handleUart();
 }

@@ -443,15 +443,19 @@ void completeStarterClaim() {
   const auto initialFarm = farm::visual();
   assert(initialFarm && initialFarm->batches.size() == 1 && reef::starterCommitPending());
   const auto &starter = initialFarm->batches.front();
-  assert(starter.sprite && starter.batch.id == starterBatch && starter.batch.widthAt(0) == 38);
-  assert(starter.batch.widthAt(0, 28, 56) == 56);
+  // 赠送的成鱼和自然长大的成鱼共享终点；冻结规则仍是 Core 下发的原值。
+  assert(starter.sprite && starter.batch.id == starterBatch && starter.batch.rules.adultWidth == 38);
+  assert(starter.batch.widthAt(0) == 57);
   auto youngster = starter.batch;
   youngster.mature = false;
   youngster.agedMs = 0;
-  assert(youngster.widthAt(0, 28, 56) == 28);
-  assert(youngster.widthAt(youngster.targetMs() / 2, 28, 56) == 42);
-  youngster.rules.adultWidth = 80;
-  assert(youngster.widthAt(youngster.targetMs(), 28, 56) == 80);
+  assert(youngster.widthAt(0) == 14);
+  assert(youngster.widthAt(youngster.targetMs() / 2) == 35.5f);
+  assert(youngster.widthAt(youngster.targetMs()) == starter.batch.widthAt(0));
+  youngster.rules.adultWidth = 81;
+  assert(youngster.widthAt(youngster.targetMs()) == 121.5f);
+  youngster.rules.adultWidth = 20;
+  assert(youngster.widthAt(youngster.targetMs()) == 39);
   const auto oldScene = reef::frame();
   reef::ReportCursor sent;
   Json initial(cJSON_CreateObject(), cJSON_Delete);

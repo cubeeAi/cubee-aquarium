@@ -1,4 +1,5 @@
 build*/
+/esp-idf/managed_components/
 __pycache__/
 *.pyc
 .DS_Store

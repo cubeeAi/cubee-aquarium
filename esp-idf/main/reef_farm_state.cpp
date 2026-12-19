@@ -32,10 +32,12 @@ int Batch::growthAt(uint64_t extraMs) const {
   return int((agedMs + std::min(target - agedMs, extraMs)) * 1000 / target);
 }
 
-int Batch::widthAt(uint64_t extraMs, int minJuvenile, int minAdult) const {
-  const int juvenile = std::max(rules.juvenileWidth, minJuvenile);
-  const int adult = std::max({rules.adultWidth, minAdult, juvenile});
-  return juvenile + (adult - juvenile) * growthAt(extraMs) / 1000;
+// 沿用原来的幼鱼起点和成鱼基准下限。只提高生长终点，避免放大新投放的鱼苗。
+// 新旧批次都从冻结规则和已累计的进度推导体长，重启或换景不会再次放大。
+float Batch::widthAt(uint64_t extraMs) const {
+  const float juvenile = std::max(rules.juvenileWidth, 14);
+  const float adult = 1.5f * std::max(rules.adultWidth, 26);
+  return juvenile + (adult - juvenile) * growthAt(extraMs) / 1000.f;
 }
 
 const Result *State::find(const std::string &id) const {

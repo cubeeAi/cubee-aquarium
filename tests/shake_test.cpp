@@ -50,8 +50,8 @@ static void tapping() {
         for (int ms=0; ms<=1500; ms+=2) {
             const int d = ms-60;
             const bool hit = d==0 || d==2 || d==10 || d==gap || d==gap+2 || d==gap+10;
-            if (tap.update(start+ms,hit ? 1800 : 10,false)) {
-                assert(ms==60+gap+320);
+            if (tap.update(start+ms,hit ? 1800 : 10,false)==TapAction::Feed) {
+                assert(ms==60+gap+502);
                 ++feeds;
             }
         }
@@ -60,11 +60,11 @@ static void tapping() {
     TapDetector recovering, broken, repeated;
     unsigned feeds=0;
     for (uint32_t ms=0; ms<3200; ms+=2) {
-        const bool hit = ms==80 || ms==280 || ms==720 || ms==920 || ms==2100 || ms==2300;
-        if (repeated.update(ms,hit ? 2200 : 12,false)) ++feeds;
-        assert(!recovering.update(ms,hit ? 2200 : 12,ms>=420 && ms<=1100));
+        const bool hit = ms==80 || ms==280 || ms==820 || ms==1020 || ms==2100 || ms==2300;
+        if (repeated.update(ms,hit ? 2200 : 12,false)==TapAction::Feed) ++feeds;
+        assert(recovering.update(ms,hit ? 2200 : 12,ms>=420 && ms<=1100)==TapAction::None);
         if (ms<1000 && (ms<110 || ms>180))
-            assert(!broken.update(ms,ms==80 || ms==280 ? 2200 : 12,false));
+            assert(broken.update(ms,ms==80 || ms==280 ? 2200 : 12,false)==TapAction::None);
     }
     assert(feeds==2);
     // 摇晃刚开始便伴有两次撞击时，后续的受惊状态必须撤销待决投喂。
@@ -75,10 +75,51 @@ static void tapping() {
     for (uint32_t ms=0; ms<2800; ms+=2) {
         const int x=ms<1700 ? int(5500*std::sin(ms*.025f)) : 0;
         if (ms%32==0) active=shake.update(ms,x,0,8192);
-        assert(!tap.update(ms,ms==60 || ms==240 ? 3000 : std::abs(x-prev),active));
+        assert(tap.update(ms,ms==60 || ms==240 ? 3000 : std::abs(x-prev),active)==TapAction::None);
         prev=x;
     }
     assert(shake.events()==1);
+}
+
+// 真实敲击可能先有小振动，再出现主峰。普通双击只能喂食一次，连续敲到
+// 第五下立即配网，此后再敲也不能取消或重复进入。测试同时跨越毫秒回绕。
+static void provisioning() {
+    const uint32_t start=std::numeric_limits<uint32_t>::max()-390;
+    for(int gap : {100, 200, 350, 500}) {
+        for(int count=1;count<=12;++count) {
+            TapDetector tap;
+            int feeds=0,setups=0;
+            for(int t=0;t<=gap*(count-1)+1000;t+=2){
+                const int d=t-60;
+                const bool inGroup=d>=0 && d/gap<count;
+                const int phase=inGroup?d%gap:-1;
+                const int delta=phase==0?420:phase==2?800:phase==4?1800:phase==12?1200:5;
+                const auto action=tap.update(start+t,delta,false);
+                if(action==TapAction::Setup){
+                    assert(d==4*gap+2);
+                    ++setups;
+                }
+                if(action==TapAction::Feed)++feeds;
+                if(phase==2)assert(tap.streak()==(d/gap>=4?5:d/gap+1));
+            }
+            assert(tap.taps()==unsigned(count) && !tap.streak());
+            assert(feeds==(count==2) && setups==(count>=5));
+        }
+    }
+    // 看屏幕时后两次敲击可能更慢。第四下后断采或受惊都不能拼接成配网。
+    for(int interrupt : {0,1,2}){
+        TapDetector tap;
+        unsigned setups=0;
+        for(int t=0;t<3400;t+=2){
+            if(interrupt==1 && t>=1600 && t<1700)continue;
+            const bool hit=t==60||t==280||t==680||t==1380||t==2130;
+            const auto action=tap.update(t,hit?1900:7,interrupt==2 && t>=1600 && t<1700);
+            assert(action!=TapAction::Feed);
+            if(action==TapAction::Setup)++setups;
+        }
+        assert(!tap.streak() && setups==unsigned(!interrupt));
+    }
+    std::puts("tap setup OK: groups 1..12, rising edge, fifth hit once, wraparound, shake and gaps");
 }
 
 // 按鱼的稳定编号追踪位移，不能把景深排序变化算作游速。
@@ -102,6 +143,7 @@ static float travel(Ocean &o, int frames) {
 int main(){
     detection();
     tapping();
+    provisioning();
     reef::Raq w{};
     w.period=3000;w.slow=1800;w.gain=20;
     for(auto &l:w.lanes){l[0]=120;l[1]=112;l[2]=90;l[3]=70;l[4]=32;}

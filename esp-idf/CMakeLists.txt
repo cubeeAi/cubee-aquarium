@@ -8,6 +8,8 @@ set(COMPONENTS main)
 # 使用可比较的固件版本供应用描述和 Cubee versionInfo 共用。
 set(PROJECT_VER "0.1.1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# 两种芯片分别锁定解析结果，切换目标不改写另一份锁文件。
+idf_build_set_property(DEPENDENCIES_LOCK "dependencies.lock.${IDF_TARGET}")
 project(cubee_aquarium)
 
 # SPIFFS 仍负责锁和页迁移，分区读取直接使用缓存映射。

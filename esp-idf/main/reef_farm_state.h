@@ -56,8 +56,8 @@ struct Batch {
 
   uint64_t targetMs() const;
   bool canFeed() const;
-  // 只为 LCD 计算当前宽度。可提高两阶段的显示下限，不修改批次冻结的规则或成长量。
-  int widthAt(uint64_t extraMs, int minJuvenile = 0, int minAdult = 0) const;
+  // 按批次成长量计算体长，保留亚像素精度。景深在游动层单独处理。
+  float widthAt(uint64_t extraMs) const;
   int growthAt(uint64_t extraMs) const;
 };
 

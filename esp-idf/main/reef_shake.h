@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 
 namespace m2 {
 // QMI8658C 在 ±4g 档每 g 为 8192。用缓慢跟随的重力向量滤掉安装姿态，
@@ -63,57 +64,67 @@ class ShakeDetector {
 
 // 同一加速度计按 500 Hz 采样。相邻样本的最大轴差用于识别短冲击，
 // 刻意避开摇晃检测使用的低频重力偏移。所有时间差按无符号毫秒计，允许回绕。
+// 双击需要等待下一下，五连敲达到门槛即确认。后续敲击留在同一组，不再触发。
+enum class TapAction : uint8_t { None, Feed, Setup };
+
 class TapDetector {
  public:
-    // delta 为相邻两次读数中变化最大的轴，单位与 ShakeDetector 相同。
-    bool update(uint32_t now, int delta, bool shaking) {
+    // 时间相减使用无符号毫秒。只记录同一次冲击首次过门槛的样本，
+    // 较弱的前沿不会抢先把后续峰值判成回弹。断采和摇晃清空未确认的计数。
+    TapAction update(uint32_t now, int delta, bool shaking) {
         const uint32_t gap = now - previous;
         previous = now;
         if (!initialized || gap > 20 || shaking) {
             initialized = true;
-            waiting = paired = false;
-            noisyAt = now;
+            count = 0;
+            peakAt = now;
             if (shaking) { recovering = true; shakeAt = now; }
-            return false;
+            return TapAction::None;
         }
-        if (recovering && now - shakeAt < 1350) return false;
+        if (recovering && now - shakeAt < 1350) return TapAction::None;
         recovering = false;
-        if (cooling && now - fedAt < 1200) return false;
-        cooling = false;
+        if (cooling && now - fedAt >= 1200) cooling = false;
 
-        // 连续振铃只取第一下。两次独立冲击之间须有一段平静，便于排除碰撞回弹。
-        const bool quiet = now - noisyAt >= 32;
-        if (delta >= 300) noisyAt = now;
-        if (waiting && now - firstAt > 500) waiting = false;
-        if (quiet && delta >= 900 && !paired) {
-            if (!waiting) {
-                firstAt = now;
-                waiting = true;
+        // 第三下后屏幕已提示配网，多留一点时间让人看清提示再接着敲。
+        // 只有恰好两下会结算喂食。五下以上整组锁定，直到停手。
+        TapAction action = TapAction::None;
+        const uint32_t window = count >= 3 ? 850 : 500;
+        if (count && now - lastAt > window) {
+            if (count == 2 && !cooling) {
+                action = TapAction::Feed;
+                cooling = true;
+                fedAt = now;
+            }
+            count = 0;
+        }
+        // 以约 85 mg 的轴差识别轻敲，独立冲击间要留出 32 ms 无峰值的间隔。
+        // 同一次敲击的连续振铃不延长组内计时，也不重复计数。
+        if (delta >= 700) {
+            const bool quiet = now - peakAt >= 32;
+            peakAt = now;
+            if (quiet && (!count || now - lastAt >= 100)) {
                 ++hits;
-            } else if (now - firstAt >= 100) {
-                waiting = false;
-                paired = true;
-                secondAt = now;
-                ++hits;
+                lastAt = now;
+                if (count < 5 && ++count == 5) return TapAction::Setup;
             }
         }
-        // 留出识别持续摇动的时间，期间一旦受惊即丢弃双击，停摇后不补投。
-        if (!paired || now - secondAt < 320) return false;
-        paired = false;
-        if (!quiet || delta >= 300) return false;
-        cooling = true;
-        fedAt = now;
-        return true;
+        return action;
     }
     uint32_t taps() const { return hits; }
+    uint8_t streak() const { return count; }
 
  private:
-    uint32_t previous=0, noisyAt=0, firstAt=0, secondAt=0, shakeAt=0, fedAt=0, hits=0;
-    bool initialized=false, waiting=false, paired=false, recovering=false, cooling=false;
+    uint32_t previous=0, peakAt=0, lastAt=0, shakeAt=0, fedAt=0, hits=0;
+    uint8_t count=0;
+    bool initialized=false, recovering=false, cooling=false;
 };
 
-// LC3 独立采样，画面任务只取当前受惊状态和一次性的双击事件。
-struct Motion { bool shaking=false, feed=false; };
+// 只跨任务传递剩余敲击提示和一次性动作，采样任务不访问网络。
+struct Motion {
+    bool shaking=false, feed=false, setup=false;
+    uint8_t streak=0;
+    uint32_t tapAt=0;
+};
 void initMotion();
 Motion takeMotion();
 void reportMotion();

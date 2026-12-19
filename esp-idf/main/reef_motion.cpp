@@ -20,27 +20,10 @@ struct Snapshot {
     bool ready=false;
     int16_t axes[3]{};
     uint32_t samples=0, turns=0, events=0, taps=0, doubles=0, feedAt=0;
+    uint32_t retries=0, readErrors=0, gapMs=0;
     int impulse=0;
     float peak=0;
 } state;
-
-// 初始化失败或连续读错时停用体感，其他鱼缸功能继续运行。
-void disableMotion(esp_err_t err) {
-    portENTER_CRITICAL(&lock);
-    state.ready = false;
-    state.motion = {};
-    portEXIT_CRITICAL(&lock);
-    ESP_LOGW(tag, "motion disabled: %s", esp_err_to_name(err));
-    if (imu) {
-        if (i2c_master_bus_rm_device(imu) != ESP_OK) {
-            ESP_LOGW(tag, "failed to release sensor");
-            return;
-        }
-        imu = nullptr;
-    }
-    if (bus && i2c_del_master_bus(bus) != ESP_OK) ESP_LOGW(tag, "failed to release bus");
-    bus = nullptr;
-}
 
 // 载板上已有 2.2k 上拉。只开加速度计，摇晃和敲击共用同一组三轴读数。
 esp_err_t configure() {
@@ -50,7 +33,8 @@ esp_err_t configure() {
     cfg.scl_io_num = GPIO_NUM_8;
     cfg.clk_source = I2C_CLK_SRC_DEFAULT;
     cfg.glitch_ignore_cnt = 7;
-    esp_err_t rc = i2c_new_master_bus(&cfg, &bus);
+    // 本任务终生独占同一对句柄。瞬时故障只复位总线和重配传感器，不叠加设备或采样任务。
+    esp_err_t rc = bus ? i2c_master_bus_reset(bus) : i2c_new_master_bus(&cfg, &bus);
     if (rc != ESP_OK) return rc;
     i2c_device_config_t dev{};
     dev.dev_addr_length = I2C_ADDR_BIT_LEN_7;
@@ -58,8 +42,10 @@ esp_err_t configure() {
     dev.scl_speed_hz = 400000;
     rc = i2c_master_probe(bus, dev.device_address, timeoutMs);
     if (rc != ESP_OK) return rc;
-    rc = i2c_master_bus_add_device(bus, &dev, &imu);
-    if (rc != ESP_OK) return rc;
+    if (!imu) {
+        rc = i2c_master_bus_add_device(bus, &dev, &imu);
+        if (rc != ESP_OK) return rc;
+    }
     const uint8_t reg = 0;
     uint8_t who = 0;
     rc = i2c_master_transmit_receive(imu, &reg, 1, &who, 1, timeoutMs);
@@ -76,7 +62,13 @@ esp_err_t configure() {
 
 // 短促的敲击可能完全落在两帧之间。每 2 毫秒读取一次，摇晃按原来的帧率量级取样。
 // 遇到 I2C 阻塞或调度延迟时跳过错失的周期，避免连续补读同一份数据。
-void sampleMotion(void *) {
+esp_err_t sampleUntilError() {
+    // 重连时保留本次开机的累计计数，不继承断采前的重力、未配对敲击和受惊状态。
+    portENTER_CRITICAL(&lock);
+    const uint32_t turns = state.turns, events = state.events, taps = state.taps;
+    portEXIT_CRITICAL(&lock);
+    uint32_t previousAt = 0;
+    bool first = true;
     ShakeDetector detector;
     TapDetector tap;
     uint32_t sampledAt = 0;
@@ -92,9 +84,11 @@ void sampleMotion(void *) {
         uint8_t raw[6];
         const esp_err_t rc = i2c_master_transmit_receive(imu, &start, 1, raw, sizeof(raw), timeoutMs);
         if (rc != ESP_OK) {
+            portENTER_CRITICAL(&lock);
+            ++state.readErrors;
+            portEXIT_CRITICAL(&lock);
             if (++failures < 3) continue;
-            disableMotion(rc);
-            break;
+            return rc;
         }
         failures = 0;
         const uint32_t now = esp_timer_get_time()/1000;
@@ -104,44 +98,76 @@ void sampleMotion(void *) {
             delta = std::max(delta, std::abs(int(value)-axes[i]));
             axes[i] = value;
         }
-        if (now - sampledAt >= 32) {
+        if (first || now - sampledAt >= 32) {
             sampledAt = now;
             const bool active = detector.update(now, axes[0], axes[1], axes[2]);
-            if (active != shaking) ESP_LOGI(tag, "shake=%d", int(active));
+            if (active != shaking)
+                ESP_LOGI(tag, "shake=%d turns=%u", int(active), unsigned(turns+detector.reversals()));
             shaking = active;
         }
-        const bool feed = tap.update(now, delta, shaking);
+        const auto action = tap.update(now, delta, shaking);
         const float peak = detector.takePeak();
         portENTER_CRITICAL(&lock);
-        if (state.samples) state.impulse = std::max(state.impulse, delta);
+        if (!first) {
+            state.impulse = std::max(state.impulse, delta);
+            state.gapMs = std::max(state.gapMs, now-previousAt);
+        }
+        state.ready = true;
         ++state.samples;
         std::copy_n(axes, 3, state.axes);
         state.peak = std::max(state.peak, peak);
-        state.turns = detector.reversals();
-        state.events = detector.events();
-        state.taps = tap.taps();
+        state.turns = turns + detector.reversals();
+        state.events = events + detector.events();
+        state.taps = taps + tap.taps();
         state.motion.shaking = shaking;
-        if (shaking) state.motion.feed = false;
-        if (feed) {
+        // 只在计数变化时记录采样时间。日志由显示任务输出，不在 2 ms 采样中打印。
+        if (state.motion.streak != tap.streak()) {
+            state.motion.streak = tap.streak();
+            state.motion.tapAt = now;
+        }
+        if (action == TapAction::Setup) state.motion.setup = true;
+        if (shaking || action == TapAction::Setup) state.motion.feed = false;
+        if (action == TapAction::Feed) {
             ++state.doubles;
             state.motion.feed = true;
             state.feedAt = now;
         }
         portEXIT_CRITICAL(&lock);
+        first = false;
+        previousAt = now;
     }
-    vTaskDelete(nullptr);
+}
+
+// 旧版读错三次便永久退出，两种互动都会丢失。等待期间 LCD 和养成照常运行。
+void sampleMotion(void *) {
+    unsigned retryMs = 1000;
+    for (;;) {
+        esp_err_t rc = configure();
+        if (rc == ESP_OK) {
+            // 刚开采时寄存器还可能全零，等首批数据稳定后再建立重力基线。
+            vTaskDelay(pdMS_TO_TICKS(50));
+            ESP_LOGI(tag, "QMI8658C ready WHO_AM_I=0x05 tap=on");
+            rc = sampleUntilError();
+        }
+        portENTER_CRITICAL(&lock);
+        const bool sampled = state.ready;
+        state.ready = false;
+        state.motion = {};
+        ++state.retries;
+        portEXIT_CRITICAL(&lock);
+        if (sampled) retryMs = 1000;
+        ESP_LOGW(tag, "motion %s failed: %s retry_ms=%u",
+                 sampled ? "read" : "init", esp_err_to_name(rc), retryMs);
+        vTaskDelay(pdMS_TO_TICKS(retryMs));
+        retryMs = std::min(30000u, retryMs*2);
+    }
 }
 }  // namespace
 
+// 将总线初始化和故障恢复均交给唯一采样任务，不在显示线程等待传感器。
 void initMotion() {
-    const esp_err_t rc = configure();
-    if (rc != ESP_OK) { disableMotion(rc); return; }
-    state.ready = true;
-    if (xTaskCreate(sampleMotion, "reef_imu", 4096, nullptr, 3, nullptr) != pdPASS) {
-        disableMotion(ESP_ERR_NO_MEM);
-        return;
-    }
-    ESP_LOGI(tag, "QMI8658C ready WHO_AM_I=0x05 tap=on");
+    if (xTaskCreate(sampleMotion, "reef_imu", 4096, nullptr, 3, nullptr) != pdPASS)
+        ESP_LOGE(tag, "motion task creation failed");
 }
 
 // 丢弃换景或长时间阻塞期间积压的敲击，事件只允许消费一次。
@@ -150,8 +176,12 @@ Motion takeMotion() {
     Motion result = state.motion;
     const uint32_t at = state.feedAt;
     state.motion.feed = false;
+    state.motion.setup = false;
     portEXIT_CRITICAL(&lock);
-    if (result.feed && uint32_t(esp_timer_get_time()/1000) - at > 200) result.feed = false;
+    if (result.feed && uint32_t(esp_timer_get_time()/1000) - at > 200) {
+        result.feed = false;
+        ESP_LOGI(tag, "double tap ignored: stale");
+    }
     return result;
 }
 
@@ -161,11 +191,13 @@ void reportMotion() {
     const Snapshot s = state;
     state.peak = 0;
     state.impulse = 0;
+    state.gapMs = 0;
     portEXIT_CRITICAL(&lock);
     ESP_LOGI(tag, "ready=%d samples=%u xyz=%d,%d,%d peak_mg=%d turns=%u events=%u active=%d "
-             "impulse_mg=%d taps=%u doubles=%u",
+             "impulse_mg=%d taps=%u doubles=%u gap_ms=%u read_errors=%u retries=%u",
              int(s.ready), unsigned(s.samples), int(s.axes[0]), int(s.axes[1]), int(s.axes[2]),
              int(std::sqrt(s.peak)*1000.f/8192.f), unsigned(s.turns), unsigned(s.events),
-             int(s.motion.shaking), s.impulse*1000/8192, unsigned(s.taps), unsigned(s.doubles));
+             int(s.motion.shaking), s.impulse*1000/8192, unsigned(s.taps), unsigned(s.doubles),
+             unsigned(s.gapMs), unsigned(s.readErrors), unsigned(s.retries));
 }
 }  // namespace m2

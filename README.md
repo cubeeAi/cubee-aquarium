@@ -2,7 +2,7 @@
 
 基于 [Pocket Reef](https://github.com/gmchenn-sys/pocket-reef) 的透明桌面鱼缸，支持经典 ESP32 和 LC3 ESP32-S3 SuperMini（4 MB Flash），使用 ST7789 240 × 240 SPI 屏，搭配 25.4 mm 棱镜。固件通过 Cubee MQTT 接收投放、喂养、捞鱼和造景命令。鱼群在设备上计时成长，离线时也可继续，重连后补报变化。
 
-设备首次开机可用 PocketReef 热点配置 2.4 GHz Wi-Fi，养成和造景操作在 Cubee 端完成。LC3 支持轻敲棱镜两下让鱼群追食，持续摇晃让鱼群受惊散开，两种互动都可离线使用。
+设备首次开机可用 PocketReef 热点配置 2.4 GHz Wi-Fi，养成和造景操作在 Cubee 端完成。LC3 支持轻敲棱镜两下让鱼群追食，持续摇晃让鱼群受惊散开，两种互动都可离线使用。重新配网时保持 LC3 平放，连续轻敲至少五下，详见[手机热点配网](esp-idf/README.md#手机热点配网)。
 
 | 内容 | 入口 |
 | --- | --- |
