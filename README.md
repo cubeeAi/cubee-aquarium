@@ -2,15 +2,17 @@
 
 [English](README_EN.md) · [快速开始](docs/getting-started.md) · [换鱼与养成](docs/local.md) · [硬件清单](docs/hardware.md) · [烧录](FLASHING.md) · [常见问题](docs/faq.md)
 
-把一块 240 × 240 的小屏幕放到透明棱镜下面，就能在桌面上看鱼。鱼会游近、转身、钻过珊瑚洞，远处的鱼会逐渐融入水色。巡游、水光、气泡和摆件都由 ESP32 在本地合成。
+把一块 240 × 240 的小屏幕放到分光棱镜下面，就能在桌面上看鱼。鱼会游近、转身、钻过珊瑚洞，远处的鱼会逐渐融入水色。巡游、水光、气泡和摆件都由 ESP32 在本地合成。
 
 **默认是本地版。** 在空白板上写入应用和素材，通电就能养鱼。无需配网、账号或 Cubee 设备身份。要接入 Cubee 手机端，构建时加 `--mode cubee`。
 
 | 深蓝礁区 · 出厂演示 | LC3 · 装配结构 |
 | :---: | :---: |
-| ![六条展示鱼在深蓝礁区巡游，底部有珊瑚洞和扇贝壳](docs/images/deep-reef.png) | <img src="docs/images/lc3-assembly.png" width="330" alt="LC3 底座、屏幕、压框和棱镜的装配示意"> |
+| ![六条展示鱼在深蓝礁区巡游，底部有珊瑚洞和扇贝壳](docs/images/deep-reef.png) | <img src="docs/images/lc3-assembly.png" width="330" alt="LC3 底壳、屏幕托架、屏幕、上盖和棱镜的装配示意"> |
 
 左图用固件渲染代码和九个出厂包在主机上录制，循环播放 6 秒。实机每次巡游的路线会变化。右图是结构示意，棱镜里的实际亮度和反射取决于安装与环境光。
+
+**[LC3 打印与装配](docs/assembly.md)** · 主机用底壳、屏幕托架、上盖各一件，另配一个 15° 桌面托盘。[四份 STL](hardware/lc3) · [官网教程与视频](https://www.cubee.chat/site/docs/aquarium/hardware/)
 
 ## 284 项写实素材
 

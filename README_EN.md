@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [Wiring](docs/hardware.md) · [Flashing](FLASHING.md) · [Contributing](CONTRIBUTING.md)
 
-An ESP32 renders a reef on a 240 × 240 display beneath a 25.4 mm transparent prism. Fish change direction and depth, slip behind coral, and release bubbles. The device renders the scene locally.
+An ESP32 renders a reef on a 240 × 240 display beneath a 25.4 mm beam-splitter cube. Fish change direction and depth, slip behind coral, and release bubbles. The device renders the scene locally.
 
 **Local mode is the default.** Once the application and assets are flashed, the tank starts without Wi-Fi, a Cubee account or device credentials.
 
@@ -11,6 +11,8 @@ An ESP32 renders a reef on a 240 × 240 display beneath a 25.4 mm transparent pr
 | ![Six fish swimming in the deep reef scene](docs/images/deep-reef.png) | <img src="docs/images/lc3-assembly.png" width="330" alt="Exploded view of the LC3 enclosure, display and prism"> |
 
 The six-second loop shows frames from the firmware renderer running on a computer. The drawing shows the LC3 assembly. The optical result depends on alignment and ambient light.
+
+**[LC3 assembly guide](docs/assembly.md)** · Print one base, one display cradle and one lid. The optional 15° desk tray holds the assembled tank. [Four STL files](hardware/lc3) · [Hardware downloads](https://github.com/cubeeAi/cubee-aquarium-hardware/releases/tag/lc3-v1.0)
 
 ## Artwork
 

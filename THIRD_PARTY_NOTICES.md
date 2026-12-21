@@ -6,7 +6,8 @@
 - 配网屏幕的固定文字使用 Noto Sans SC 渲染。固件只包含文字位图，不分发字体文件。
 - 联网恢复、MQTT 协议和 JSON 校验移植自 DeskBuddy，基线为 32038bb，适用 [Apache-2.0](esp-idf/licenses/DeskBuddy-Apache-2.0.txt)。
 - [写实版素材库](assets/reef-v2/README.md)收录 200 种鱼、60 个摆件、24 个造景。Cubee 的 24 个造景和 `reef-v2-coral-hideout` 采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，署名 Cubee。其余 259 项按来源标注为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。参阅[逐项来源](assets/reef-v2/catalog.json)与[署名说明](assets/reef-v2/LICENSE.md)。
-- [出厂包](esp-idf/factory)和首页渲染动图取材于写实库。LC3 装配和插接示意图来自 Cubee 的 LC3 硬件设计资料。
+- [出厂包](esp-idf/factory)和首页渲染动图取材于写实库。
+- [LC3 的四份 STL](hardware/lc3)、装配方向图与桌面托盘示意图来自 [Cubee Aquarium Hardware 的 lc3-v1.0 发布包](https://github.com/cubeeAi/cubee-aquarium-hardware/releases/tag/lc3-v1.0)。装配和插接示意图来自 Cubee 的 LC3 硬件设计资料。
 - [旧版像素素材清单](asset-research/catalog.json)、[图册](asset-research/preview.html)及[原始许可](asset-research/licenses)仅对应 `asset-research/`。
 
 ## 历史上游版本
