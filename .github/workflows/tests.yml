@@ -42,14 +42,18 @@ jobs:
         run: |
           # 本地任务故意省略 --mode，并禁用容器网络，避免悄悄恢复云端依赖。
           options=()
-          args=()
           if [[ "$MODE" == local ]]; then
             options+=(--network none)
-          else
-            args+=(--mode cubee)
           fi
-          docker run --rm "${options[@]}" -v "$GITHUB_WORKSPACE:/project" -w /project \
-            espressif/idf:v5.5.3 python3 scripts/build.py --target "$TARGET" "${args[@]}"
+          docker run --rm "${options[@]}" -e MODE -e TARGET -v "$GITHUB_WORKSPACE:/project" -w /project \
+            espressif/idf:v5.5.3 bash -euc '
+              if [[ "$MODE" == cubee ]]; then
+                # OTA 按相对路径依赖同仓库的 cubee_version，需支持 Git 子目录依赖解析。
+                python3 -m pip install --disable-pip-version-check idf-component-manager==2.5.2
+                exec python3 scripts/build.py --target "$TARGET" --mode cubee
+              fi
+              exec python3 scripts/build.py --target "$TARGET"
+            '
           python3 - "$MODE" <<'PY'
           import json, sys
           from pathlib import Path

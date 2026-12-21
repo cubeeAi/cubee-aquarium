@@ -34,6 +34,12 @@ command -v xtensa-esp32s3-elf-gcc
 
 本地版在工程内关闭组件管理器，默认只使用本仓库和 ESP-IDF。Cubee 联网版需启用组件管理器，首次构建联网读取 [Cubee 设备 SDK](https://github.com/cubeeAi/cubee-device-esp-idf/tree/v0.4.0/components)。[组件清单](esp-idf/main/idf_component.yml)固定了 `v0.4.0` 的提交，包含配网、OTA 及间接依赖的版本组件。仓库为两个芯片分别保存锁文件。
 
+联网版 CI 使用 `idf-component-manager==2.5.2`。如果配置阶段提示 `cubee_version/idf_component.yml` 的 `path` 找不到目录，请在已激活的 ESP-IDF Python 环境执行以下命令，然后重新构建。该版本能解析 `cubee_ota` 对同仓库相邻组件的相对路径。本地版可跳过此步。
+
+```sh
+python3 -m pip install idf-component-manager==2.5.2
+```
+
 ## 构建
 
 在仓库根目录选择一行，运行对应的命令，并在同一终端设置 `BUILD`。各模式有独立目录。`python3 scripts/build.py` 省略参数时编译经典 ESP32 本地版。
