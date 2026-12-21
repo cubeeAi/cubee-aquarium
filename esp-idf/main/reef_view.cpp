@@ -3,8 +3,13 @@
 #include "reef_shake.h"
 #endif
 #include "reef_farm.h"
+#if REEF_LOCAL
+#include "reef_local.h"
+#else
+#include "esp_wifi.h"
 #include "reef_network.h"
 #include "reef_http.h"
+#endif
 #include "driver/gpio.h"
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
 #include "driver/usb_serial_jtag.h"
@@ -12,7 +17,7 @@
 #else
 #include "driver/uart.h"
 #endif
-#include "esp_wifi.h"
+#include "esp_system.h"
 #include "esp_random.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -22,7 +27,9 @@
 #include "reef_panel.inc"
 namespace {
 using namespace m2;
+#if !REEF_LOCAL
 uint32_t nowMs(){return esp_timer_get_time()/1000;}
+#endif
 #include "reef_local_controls.h"
 unsigned le(const uint8_t*p){return p[0]|(unsigned(p[1])<<8);}
 uint16_t blend(uint16_t a,uint16_t b,int t,int top){
@@ -135,6 +142,8 @@ bool covered(const Cut &mask,int x,int y){
 }
 int propSize(int raw,int pct){return std::max(1,(raw*pct+50)/100);}
 // 真实批次有自己的成长宽度。退役资源缺少精灵时不伪造替代鱼；展示鱼由已提交布局提供。
+// 两种模式都以 Visual 的成长基线驱动体长。仅联网版未开场时从布局读取展示鱼。
+// 体长变化不会重建 Ocean，否则每次成长或投喂都会重置游动轨迹。
 bool selectWorld(const std::shared_ptr<const reef::Frame>&f,const std::shared_ptr<const reef::farm::Visual>&farm,uint64_t ms){
   FishList list{};float widths[fishCount]{};int n=0;
   if(farm)for(const auto &b:farm->batches){
@@ -223,6 +232,7 @@ bool lightFrame(int key) {
 bool spriteLine(const reef::RaqStream &s,uint32_t base,int n,int index,int width,uint8_t *rgb,uint8_t *alpha){
   return s.read(base+2*index,rgb,2*width)&&s.read(base+2*n+index/2,alpha,(width+(index&1)+1)/2);
 }
+#if !REEF_LOCAL
 // 配网页每秒最多刷新一次计时，使用原来的双缓冲和完成信号。
 // 屏幕只由主任务持有，整页一次画完再交还给巡游渲染。
 void showSetup(esp_lcd_panel_handle_t panel,const SetupScreen &screen,bool timerOnly) {
@@ -244,6 +254,7 @@ void showSetup(esp_lcd_panel_handle_t panel,const SetupScreen &screen,bool timer
   }
   ESP_ERROR_CHECK(xSemaphoreTake(done,pdMS_TO_TICKS(1000))?ESP_OK:ESP_ERR_TIMEOUT);
 }
+#endif
 // 扫描线工作区只在合成时存在，避免 -O3 内联后叠加到启动和 Wi-Fi 初始化调用栈。
 [[gnu::noinline]] bool renderBand(const Picture &p,int top,int x0,int x1,uint16_t *dst){
   const auto &s=*world->background.stream;const auto &m=s.info;const int w=x1-x0;
@@ -338,22 +349,53 @@ void logDisplay(const reef::farm::Visual *farm,uint64_t ms){
   for(const auto &p:world->objects)printf("REEF_VIEW_OBJECT id=%s key=%s x=%d y=%d\n",
     p.image.stream->id.c_str(),p.image.stream->info.key.c_str(),p.x,p.y);
 }
+#if CONFIG_IDF_TARGET_ESP32S3 || REEF_LOCAL
+// 只有撒粮成功才给本地幼鱼加速。Cubee 双击只播放动画，正式成长由平台接单。
+// 这两个入口共用剩余鱼食检查，避免连发命令覆盖正在下沉的一把鱼食。
+void feedFish(const reef::farm::Visual *farm, uint64_t nowMs) {
+  if (!farm) {
+    printf("REEF_TAP_SKIP reason=display_only\n");
+  } else if (!fishN || ocean.foodVisible()) {
+    printf("REEF_TAP_SKIP reason=%s\n", fishN ? "food_visible" : "empty");
+  } else {
+    ocean.feed();
+#if REEF_LOCAL
+    tank.feed(nowMs);
+#endif
+    printf("REEF_TAP_FEED fish=%d\n", fishN);
+  }
+}
+#endif
 } // namespace
 extern "C" void app_main(){
   setvbuf(stdout,nullptr,_IONBF,0);reefMapVolume();
-  auto panel=startPanel();setupLocalControls();reef::prepare();reef::farm::prepare();reef::recoverStarter();
+  auto panel=startPanel();
+  setupLocalControls();
+#if REEF_LOCAL
+  // 本地版跳过无线电初始化。素材损坏时保留分区，串口给出出错的包名。
+  if(!tank.prepare(esp_timer_get_time()/1000)) {
+    printf("REEF_LOCAL startup_failed check_layout_and_spiffs\n");
+    return;
+  }
+#else
+  reef::prepare();reef::farm::prepare();reef::recoverStarter();
+#endif
 #if CONFIG_IDF_TARGET_ESP32S3
   initMotion();
 #endif
   static Picture previous{},pic{};bool shown=false;
+  uint64_t last=esp_timer_get_time(),report=last;
+  unsigned frames=0;
+#if !REEF_LOCAL
   SetupScreen displayed{};
   uint32_t confirmedAt=0;
   bool opening=false,prepared=false,firstPass=true;
-  uint64_t last=esp_timer_get_time(),report=last,lastFeed=0,lastEpoch=0;unsigned frames=0;
+  uint64_t lastFeed=0,lastEpoch=0;
+#endif
   for(;;){
     int64_t now=esp_timer_get_time();
 #if CONFIG_IDF_TARGET_ESP32S3
-    // 即使空缸或造景还没就绪，配网手势也能唤醒网络。
+    // 两版都保留传感器诊断。配网手势和提示仅在联网版消费。
     const Motion motion=takeMotion();
     // 串口按组输出有效冲击的间隔，连续敲击达到五次后不重复刷日志。
     static uint8_t lastCount=0;
@@ -364,6 +406,14 @@ extern "C" void app_main(){
       lastCount=motion.streak;
       lastTap=motion.tapAt;
     }
+#endif
+#if REEF_LOCAL
+    tank.tick(now/1000);
+    handleUart(now/1000);
+    const auto &f=tank.frame;
+    const auto &farm=tank.visual;
+#else
+#if CONFIG_IDF_TARGET_ESP32S3
     if(motion.setup&&!reefUpdating()){
       std::printf("REEF_SETUP_GESTURE taps=5 confirmed\n");
       opening=true;
@@ -410,13 +460,15 @@ extern "C" void app_main(){
     }
     auto f=reef::frame();if(!f){vTaskDelay(pdMS_TO_TICKS(100));continue;}
     auto farm=reef::farm::visual();
+#endif
     if(selectWorld(f,farm,now/1000))shown=false;
+#if !REEF_LOCAL
     if(farm&&(farm->epoch!=lastEpoch||farm->feeding.id!=lastFeed)){
       lastEpoch=farm->epoch;lastFeed=farm->feeding.id;
       if(lastFeed&&uint64_t(now/1000)>=farm->feeding.atMs&&uint64_t(now/1000)-farm->feeding.atMs<2000)ocean.feed();
     }
+#endif
 #if CONFIG_IDF_TARGET_ESP32S3
-    // 开通前展示鱼只巡游，五连敲配网仍可用。已建场的双击只触发本地动画。
     ocean.setShaking(motion.shaking);
     // 只记录画面接收到的状态切换，和采样端的 shake 日志对应。
     static bool lastShake=false;
@@ -424,16 +476,19 @@ extern "C" void app_main(){
       lastShake=motion.shaking;
       printf("REEF_SHAKE active=%d fish=%d\n",int(lastShake),fishN);
     }
-    if(motion.feed){
-      if(!farm){
-        printf("REEF_TAP_SKIP reason=display_only\n");
-      }else if(!fishN||ocean.foodVisible()){
-        printf("REEF_TAP_SKIP reason=%s\n",fishN?"food_visible":"empty");
-      }else{
-        ocean.feed();
-        printf("REEF_TAP_FEED fish=%d\n",fishN);
-      }
-    }
+#endif
+#if CONFIG_IDF_TARGET_ESP32S3 || REEF_LOCAL
+    // 经典板通过串口喂食，LC3 还接受双击。同一帧只消费一次。
+#if CONFIG_IDF_TARGET_ESP32S3
+    bool feedRequested = motion.feed;
+#else
+    bool feedRequested = false;
+#endif
+#if REEF_LOCAL
+    feedRequested = feedRequested || serialFeed;
+    serialFeed = false;
+#endif
+    if (feedRequested) feedFish(farm.get(), now / 1000);
 #endif
     ocean.advance(std::min(.5f,float(now-last)/1000000.f));last=now;
     pic.s=ocean.scene();int key=pic.s.water/waterSteps;
@@ -477,7 +532,13 @@ extern "C" void app_main(){
     }
     if(pending)ESP_ERROR_CHECK(xSemaphoreTake(done,pdMS_TO_TICKS(1000))?ESP_OK:ESP_ERR_TIMEOUT);
     if(ok){
-      if(!shown){ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel,true));reef::rendered(f);logDisplay(farm.get(),now/1000);}
+      if(!shown){
+        ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel,true));
+#if !REEF_LOCAL
+        reef::rendered(f);
+#endif
+        logDisplay(farm.get(),now/1000);
+      }
       shown=true;previous=pic;frames++;
     }else{printf("REEF_RENDER_READ_FAILED\n");shown=false;vTaskDelay(pdMS_TO_TICKS(250));}
     if(uint64_t(now)-report>=30000000){

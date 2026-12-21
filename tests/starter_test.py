@@ -7,21 +7,9 @@ import shutil
 import subprocess
 import tempfile
 
-from farm_runtime_test import HOST, ROOT, SDK
-from archive_test import CRC
+from farm_runtime_test import HOST, ROOT, build_runtime
 
 TEST = HOST + r"""
-// 固件的只读映射只在显示像素时用到。保留文件句柄来模拟可随机读取的 SPIFFS 页。
-extern "C" void *reefOpenPages(const char *name,size_t) {
-  return fopen((std::string("/reef")+name).c_str(),"rb");
-}
-extern "C" void reefClosePages(void *p){ fclose(static_cast<FILE *>(p)); }
-extern "C" bool reefReadPages(void *p,size_t off,void *out,size_t n){
-  auto *f=static_cast<FILE *>(p);
-  return !fseek(f,off,SEEK_SET) && fread(out,1,n,f)==n;
-}
-extern "C" void reefReclaimDeletedBlocks() {}
-
 constexpr uint64_t species = 389870154726506496ULL;
 const std::string grant = R"({"status":"REGISTERED","acknowledgedSeq":"1","farmEpoch":"390000000000000001",)"
     R"("batchId":"390000000000000002","speciesId":"389870154726506496","quantity":1,)"
@@ -157,48 +145,10 @@ def main():
     args = parser.parse_args()
     if not args.idf_path:
         parser.error("请传入 --idf-path 或先激活 ESP-IDF")
-    cjson = Path(args.idf_path) / "components/json/cJSON"
     main_dir = ROOT / "esp-idf/main"
     with tempfile.TemporaryDirectory(prefix="reef-farm-test-") as tmp:
         work = Path(tmp)
-        (work / "freertos").mkdir()
-        (work / "sdk_mock.h").write_text(SDK, encoding="utf-8")
-        for header in (
-            "esp_crt_bundle.h", "esp_http_client.h", "esp_heap_caps.h", "esp_log.h",
-            "esp_partition.h", "esp_random.h", "esp_spiffs.h", "esp_timer.h", "nvs.h",
-            "freertos/FreeRTOS.h", "freertos/task.h",
-        ):
-            (work / header).write_text('#include "sdk_mock.h"\n', encoding="utf-8")
-        (work / "test.cpp").write_text(TEST, encoding="utf-8")
-
-        (work / "esp_rom_crc.h").write_text(CRC, encoding="utf-8")
-        # 读取本次固件嵌入的属性原文，复用真实的包校验和装载路径。
-        asset = main_dir.parent / "factory-attributes.json"
-        symbol = "_binary_factory_attributes_json"
-        (work / "starter.S").write_text(
-            f'.section .rodata\n.global {symbol}_start, {symbol}_end\n'
-            f'{symbol}_start:\n.incbin "{asset}"\n{symbol}_end:\n'
-            '.section .note.GNU-stack,"",@progbits\n', encoding="utf-8")
-        for name, source in (
-            ("json.o", cjson / "cJSON.c"),
-            ("bounded.o", main_dir / "services/bounded_json.c"),
-        ):
-            subprocess.run(["cc", "-std=c11", "-I", str(cjson), "-c", str(source), "-o", name],
-                           check=True, cwd=work)
-        sources = [
-            main_dir / name for name in (
-                "reef_assets.cpp", "reef_scene.cpp", "reef_farm_state.cpp",
-                "reef_farm_codec.cpp", "reef_farm.cpp", "reef_archive.cpp", "reef_raq.cpp",
-                "services/mqtt_protocol.cpp",
-            )
-        ]
-        subprocess.run(
-            ["c++", "-std=c++17", "-O1", "-g", "-pthread", "-I", tmp, "-I", str(cjson),
-             "-I", str(main_dir), *map(str, sources), "test.cpp", "starter.S", "json.o", "bounded.o",
-             "-Wl,--wrap=fopen,--wrap=opendir,--wrap=unlink,--wrap=rename,--wrap=stat,--wrap=gettimeofday", "-o", "test"],
-            check=True, cwd=work,
-        )
-
+        build_runtime(work, args.idf_path, TEST)
         for case in ("farm-failure", "scene-failure", "already", "ineligible"):
             folder = work / case
             shutil.copytree(main_dir.parent / "factory", folder)

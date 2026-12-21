@@ -1,0 +1,6 @@
+# 仅联网版使用 MQTT、下载和 OTA。
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+# 只有配置了设备身份才启动 DNS/TLS 和授时；路由器可通过 DHCP 提供 NTP。
+CONFIG_LWIP_DHCP_GET_NTP_SRV=y
+# 让空闲 MQTT 连接释放 TLS 收发缓冲，为素材 HTTPS 握手留出内部堆。
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y

@@ -143,7 +143,7 @@ void Ocean::setShaking(bool activeNow) {
     }
 }
 
-// 只开始展示追食，所有金币、成长和库存结算仍由现有已确认的业务命令处理。
+// 海洋模拟只负责追食动画。成长由本地鱼缸或联网鱼场各自结算。
 void Ocean::feed(){
     std::fill_n(bites,fishCount,0);feedAge=0;float origin=limit(fish[0].x+fish[0].face*20,47,191);
     for(auto &p:food)p={origin+random(-23,23),random(10,32),random(-1.4f,1.4f),random(10,15),random(.40f,.90f),true};

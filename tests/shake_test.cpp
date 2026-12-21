@@ -8,6 +8,34 @@
 
 using namespace m2;
 
+// 静止时哪怕只变化一个原始计数也要视为刷新。既测启动就冻结，
+// 也测运行后卡死及计时回绕，确保长调度间隔不会被误认为持续冻结。
+static void sampleHealth() {
+    using Status = MotionWatchdog::Status;
+    constexpr uint32_t limit = MotionWatchdog::timeoutMs;
+    const uint32_t start = std::numeric_limits<uint32_t>::max() - 200;
+    for (int16_t z : {0, 7240}) {
+        MotionWatchdog stuck;
+        for (uint32_t t=0; t<limit; t+=2)
+            assert(stuck.update(start+t,0,0,z)==Status::Waiting);
+        assert(stuck.update(start+limit,0,0,z)==Status::Frozen);
+    }
+    // 正常静置时的重复样本、任一轴轻微变化和恢复后的首批数据。
+    for (int axis=0; axis<3; ++axis) {
+        MotionWatchdog sensor;
+        int16_t v[]={2660,2169,7240};
+        for (uint32_t t=0; t<6000; t+=2) {
+            if (t%100==0) v[axis]^=1;
+            const auto status=sensor.update(t,v[0],v[1],v[2]);
+            assert(status==(t<100 ? Status::Waiting : Status::Active));
+        }
+        // 断采后的第一帧不能直接触发复位，需重新收满连续不变的时间。
+        for (uint32_t t=0; t<limit; t+=2)
+            assert(sensor.update(start+t,v[0],v[1],v[2])==Status::Active);
+        assert(sensor.update(start+limit,v[0],v[1],v[2])==Status::Frozen);
+    }
+}
+
 // 静止、缓慢翻转和单次撞击均不应受惊。覆盖毫秒计数回绕、断采和停摇复位。
 static void detection() {
     for (const uint32_t dt : {33u, 40u, 52u}) {
@@ -202,6 +230,7 @@ static float travel(Ocean &o, int frames) {
 }
 
 int main(){
+    sampleHealth();
     detection();
     tapping();
     provisioning();

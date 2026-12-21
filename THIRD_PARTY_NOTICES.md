@@ -2,10 +2,12 @@
 
 - 本仓库继承 [Pocket Reef](https://github.com/gmchenn-sys/pocket-reef) 的代码和文档。原作者版权声明及许可见 [MIT 许可证](LICENSE)。
 - 当前固件以 [ESP-IDF 5.5.3](https://github.com/espressif/esp-idf/tree/v5.5.3) 构建。框架、组件和随附的库适用其各自的许可。
-- 配网服务、离线页面、OTA 与版本上报来自 [Cubee ESP-IDF SDK v0.4.0](https://github.com/cubeeAi/cubee-device-esp-idf/tree/v0.4.0/components)，遵循 [Apache-2.0](https://github.com/cubeeAi/cubee-device-esp-idf/blob/v0.4.0/LICENSE)。
+- Cubee 联网版的配网服务、离线页面、OTA 与版本上报来自 [Cubee ESP-IDF SDK v0.4.0](https://github.com/cubeeAi/cubee-device-esp-idf/tree/v0.4.0/components)，遵循 [Apache-2.0](https://github.com/cubeeAi/cubee-device-esp-idf/blob/v0.4.0/LICENSE)。
 - 配网屏幕的固定文字使用 Noto Sans SC 渲染。固件只包含文字位图，不分发字体文件。
 - 联网恢复、MQTT 协议和 JSON 校验移植自 DeskBuddy，基线为 32038bb，适用 [Apache-2.0](esp-idf/licenses/DeskBuddy-Apache-2.0.txt)。
-- 素材按 CC0-1.0 使用。作者、来源及文件见 [素材清单](asset-research/catalog.json)，原始许可见 [素材许可](asset-research/licenses)。
+- [写实版素材库](assets/reef-v2/README.md)收录 200 种鱼、60 个摆件、24 个造景。Cubee 的 24 个造景和 `reef-v2-coral-hideout` 采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，署名 Cubee。其余 259 项按来源标注为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。参阅[逐项来源](assets/reef-v2/catalog.json)与[署名说明](assets/reef-v2/LICENSE.md)。
+- [出厂包](esp-idf/factory)和首页渲染动图取材于写实库。LC3 装配和插接示意图来自 Cubee 的 LC3 硬件设计资料。
+- [旧版像素素材清单](asset-research/catalog.json)、[图册](asset-research/preview.html)及[原始许可](asset-research/licenses)仅对应 `asset-research/`。
 
 ## 历史上游版本
 

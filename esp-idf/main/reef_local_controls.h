@@ -1,4 +1,10 @@
-// 屏幕任务负责 BOOT 按键、无线电启动保护与本地 UART 诊断。
+// 两个版本共用串口收发。无线电状态、BOOT 配网和平台诊断只编入 Cubee 版。
+bool uartReady = false;
+std::string serialCommand;
+#if REEF_LOCAL
+reef::local::Tank tank;
+bool serialFeed = false;
+#else
 nvs_handle_t reefStorage = 0;
 // 0 为正常冷启动，1 兼容旧固件的试启动标记。只有真正尝试启动时才提高退避档位。
 constexpr uint32_t kRadioWaitMs[] = {2500, 30000, 60000, 120000, 300000};
@@ -8,8 +14,6 @@ uint8_t radioTrial = 0;
 uint32_t radioSince = 0, buttonSince = 0;
 bool networkReady = false, networkWanted = false;
 bool setupRequested = false, buttonHandled = false;
-bool uartReady = false;
-std::string serialCommand;
 
 // 在打开无线电前持久化本次档位，保护期内复位后按同一档位等待。
 bool saveRadioValue(const char *key, uint8_t value) {
@@ -46,13 +50,17 @@ void beginRadio() {
   networkReady = true;
 }
 
-/** 加载保护档位；已在旧版保护模式中关掉 Wi-Fi 的设备也能自动恢复。 */
+#endif
+
+/** 本地版只初始化控制台，联网版同时恢复 BOOT 和无线电启动保护。 */
 void setupLocalControls() {
+#if !REEF_LOCAL
   gpio_config_t boot = {};
   boot.pin_bit_mask = 1ULL << GPIO_NUM_0;
   boot.mode = GPIO_MODE_INPUT;
   boot.pull_up_en = GPIO_PULLUP_ENABLE;
   ESP_ERROR_CHECK(gpio_config(&boot));
+#endif
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
   // USB 非阻塞接收依赖驱动的 RX 环形缓冲，发送和接收共享同一驱动。
   usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
@@ -64,6 +72,7 @@ void setupLocalControls() {
 #endif
   if (!uartReady) std::printf("PHONE_UART_DIAGNOSTICS_UNAVAILABLE\n");
 
+#if !REEF_LOCAL
   esp_err_t err = nvs_flash_init();
   if (err == ESP_OK) err = nvs_open("pocketreef", NVS_READWRITE, &reefStorage);
   if (err != ESP_OK) {
@@ -78,10 +87,11 @@ void setupLocalControls() {
     std::printf("PHONE_SAFE_FALLBACK aquarium_only=1 retry_ms=%lu reset_reason=%d\n",
                 static_cast<unsigned long>(kRadioWaitMs[radioTrial]), int(esp_reset_reason()));
   }
+#endif
 }
 
 /** 保留原来可用于实板定位的 UART 命令，每帧最多处理 120 个字符。 */
-void handleUart() {
+void handleUart(uint64_t frameMs) {
   if (!uartReady) return;
   uint8_t input[120];
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
@@ -99,6 +109,19 @@ void handleUart() {
     const auto end = serialCommand.find_last_not_of(" \t");
     const auto command = start == std::string::npos ? std::string{} : serialCommand.substr(start, end - start + 1);
     serialCommand.clear();
+#if REEF_LOCAL
+    // 串口与双击只合并为本帧的一次喂食请求。先保存再重启，失败时继续运行。
+    if (command == "FEED") serialFeed = true;
+    else if (command == "STATE") tank.report(frameMs);
+    else if (command == "REBOOT") {
+      if (tank.checkpoint(frameMs)) esp_restart();
+      else std::printf("REEF_LOCAL reboot_cancelled=save_failed\n");
+    }
+#if CONFIG_IDF_TARGET_ESP32S3
+    else if (command == "IMU_STATE") reportMotion();
+#endif
+    else std::printf("REEF_LOCAL unknown_command\n");
+#else
     if (command == "WIFI_ON") networkWanted = true;
 #if CONFIG_IDF_TARGET_ESP32S3
     else if (command == "IMU_STATE") reportMotion();
@@ -135,9 +158,11 @@ void handleUart() {
       for (int j = 0; j < stations.num; ++j)
         std::printf("PHONE_SIGNAL station=%d rssi=%d\n", j, stations.sta[j].rssi);
     }
+#endif
   }
 }
 
+#if !REEF_LOCAL
 // 保护等待期间先唤醒无线电，等网络任务就绪后再交付本次明确的配网请求。
 void requestSetup() {
   setupRequested = true;
@@ -174,5 +199,6 @@ void tickLocalControls(uint32_t now) {
     const auto status = reefOpenProvisioning();
     std::printf("PHONE_WIFI_SETUP_REQUEST %s\n",esp_err_to_name(status));
   }
-  handleUart();
+  handleUart(now);
 }
+#endif

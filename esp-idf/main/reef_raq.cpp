@@ -85,7 +85,7 @@ extern "C" void *reefOpenPages(const char*,size_t);
 extern "C" void reefClosePages(void*);
 RaqStream::~RaqStream(){if(pages)reefClosePages(pages);}
 bool RaqStream::read(uint32_t offset,void *dst,size_t size)const{return archive.read(nullptr,pages,offset,dst,size);}
-std::shared_ptr<const RaqStream> openRaq(const std::string &path){
+std::shared_ptr<const RaqStream> openRaq(const std::string &path, bool checkCrc){
   // 当前布局、候选布局和同种鱼共享页表。弱引用随最后一个画面释放。
   static std::mutex lock;static std::vector<std::pair<std::string,std::weak_ptr<const RaqStream>>> entries;
   std::lock_guard<std::mutex> guard(lock);
@@ -93,7 +93,7 @@ std::shared_ptr<const RaqStream> openRaq(const std::string &path){
     if(!live)i=entries.erase(i);else{if(i->first==path)return live;++i;}}
   auto asset=std::make_shared<RaqStream>();
   std::unique_ptr<FILE,decltype(&fclose)> file(fopen(path.c_str(),"rb"),fclose);
-  if(!file||!parse(file.get(),asset->archive,asset->info,false))return {};
+  if(!file||!parse(file.get(),asset->archive,asset->info,checkCrc))return {};
   asset->id=path.substr(6,path.size()-10);
   file.reset();asset->pages=reefOpenPages(path.c_str()+5,asset->archive.stored);
   if(!asset->pages)return {};

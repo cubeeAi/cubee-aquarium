@@ -28,6 +28,7 @@ struct RaqStream {
   ~RaqStream();
   bool read(uint32_t offset,void *dst,size_t size) const;
 };
-std::shared_ptr<const RaqStream> openRaq(const std::string &path);
+// 联网版在库存扫描时已经校验；本地版直接加载搭配表，首次打开时同时校验 CRC。
+std::shared_ptr<const RaqStream> openRaq(const std::string &path, bool checkCrc = false);
 }
 extern "C" void reefMapVolume();

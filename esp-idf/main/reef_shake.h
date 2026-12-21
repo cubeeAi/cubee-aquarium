@@ -5,6 +5,37 @@
 #include <cstdlib>
 
 namespace m2 {
+// 判断加速度数据是否仍在刷新，不依赖鱼缸的摆放角度或动作幅度。
+// 只有连续读到完全相同的三轴原始值才累计时间，长调度间隔不算冻结。
+class MotionWatchdog {
+ public:
+    enum class Status { Waiting, Active, Frozen };
+    static constexpr uint32_t timeoutMs = 500;
+
+    // 每次重配传感器后重新建立基线，至少看到一次真实变化才允许识别手势。
+    Status update(uint32_t now, int16_t x, int16_t y, int16_t z) {
+        const uint32_t gap = now - previous;
+        previous = now;
+        if (!initialized || x != lastX || y != lastY || z != lastZ) {
+            active = initialized;
+            initialized = true;
+            lastX = x; lastY = y; lastZ = z;
+            unchanged = 0;
+        } else if (gap > 20) {
+            unchanged = 0;
+        } else {
+            unchanged += gap;
+            if (unchanged >= timeoutMs) return Status::Frozen;
+        }
+        return active ? Status::Active : Status::Waiting;
+    }
+
+ private:
+    uint32_t previous=0, unchanged=0;
+    int16_t lastX=0, lastY=0, lastZ=0;
+    bool initialized=false, active=false;
+};
+
 // QMI8658C 在 ±4g 档每 g 为 8192。用缓慢跟随的重力向量滤掉安装姿态，
 // 统计同一小段时间里反复换向的加速度。单次敲击或拿起后放下不会直接触发。
 class ShakeDetector {

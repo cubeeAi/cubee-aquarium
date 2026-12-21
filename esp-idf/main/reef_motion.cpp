@@ -20,7 +20,7 @@ struct Snapshot {
     bool ready=false;
     int16_t axes[3]{};
     uint32_t samples=0, turns=0, events=0, taps=0, rejected=0, doubles=0, feedAt=0;
-    uint32_t retries=0, readErrors=0, gapMs=0;
+    uint32_t retries=0, readErrors=0, stalls=0, gapMs=0;
     int impulse=0;
     float peak=0;
 } state;
@@ -60,15 +60,24 @@ esp_err_t configure() {
     return ESP_OK;
 }
 
+// 正常启动和首次冻结只按原顺序停采再配置。重配后仍冻结才向已识别的
+// QMI8658C 发送复位命令（手册 5.9），将退避时间留给芯片完成复位。
+esp_err_t resetSensor() {
+    constexpr uint8_t reset[] = {0x60, 0xb0};
+    return i2c_master_transmit(imu, reset, sizeof(reset), timeoutMs);
+}
+
 // 短促的敲击可能完全落在两帧之间。每 2 毫秒读取一次，摇晃按原来的帧率量级取样。
 // 遇到 I2C 阻塞或调度延迟时跳过错失的周期，避免连续补读同一份数据。
-esp_err_t sampleUntilError() {
+// 卡死与 I2C 访问超时分别统计，避免把一次通信异常误报为数据冻结。
+esp_err_t sampleUntilError(bool &stalled) {
     // 重连时保留本次开机的累计计数，不继承断采前的重力、未配对敲击和受惊状态。
     portENTER_CRITICAL(&lock);
     const uint32_t turns = state.turns, events = state.events, taps = state.taps, rejected = state.rejected;
     portEXIT_CRITICAL(&lock);
     uint32_t previousAt = 0;
     bool first = true;
+    MotionWatchdog watchdog;
     ShakeDetector detector;
     TapDetector tap;
     uint32_t sampledAt = 0;
@@ -94,6 +103,15 @@ esp_err_t sampleUntilError() {
         const uint32_t now = esp_timer_get_time()/1000;
         for (int i=0; i<3; ++i)
             axes[i] = int16_t(raw[2*i] | (uint16_t(raw[2*i+1]) << 8));
+        const auto status = watchdog.update(now, axes[0], axes[1], axes[2]);
+        if (status == MotionWatchdog::Status::Frozen) {
+            stalled = true;
+            portENTER_CRITICAL(&lock);
+            std::copy_n(axes, 3, state.axes);
+            portEXIT_CRITICAL(&lock);
+            return ESP_ERR_TIMEOUT;
+        }
+        if (status == MotionWatchdog::Status::Waiting) continue;
         if (first || now - sampledAt >= 32) {
             sampledAt = now;
             const bool active = detector.update(now, axes[0], axes[1], axes[2]);
@@ -130,31 +148,49 @@ esp_err_t sampleUntilError() {
             state.feedAt = now;
         }
         portEXIT_CRITICAL(&lock);
+        if (first) ESP_LOGI(tag, "QMI8658C ready WHO_AM_I=0x05 data=fresh tap=on");
         first = false;
         previousAt = now;
     }
 }
 
-// 旧版读错三次便永久退出，两种互动都会丢失。等待期间 LCD 和养成照常运行。
+// 读错和数据冻结都只重启本任务里的传感器。持续冻结时不会发布 ready，
+// 因而能沿用初始化失败的退避，避免不断复位。LCD、网络和养成照常运行。
 void sampleMotion(void *) {
     unsigned retryMs = 1000;
+    bool reconfigured = false;
     for (;;) {
+        bool stalled = false;
         esp_err_t rc = configure();
         if (rc == ESP_OK) {
             // 刚开采时寄存器还可能全零，等首批数据稳定后再建立重力基线。
             vTaskDelay(pdMS_TO_TICKS(50));
-            ESP_LOGI(tag, "QMI8658C ready WHO_AM_I=0x05 tap=on");
-            rc = sampleUntilError();
+            rc = sampleUntilError(stalled);
         }
         portENTER_CRITICAL(&lock);
         const bool sampled = state.ready;
         state.ready = false;
         state.motion = {};
+        if (stalled) ++state.stalls;
         ++state.retries;
+        const auto stalls = state.stalls;
         portEXIT_CRITICAL(&lock);
-        if (sampled) retryMs = 1000;
-        ESP_LOGW(tag, "motion %s failed: %s retry_ms=%u",
-                 sampled ? "read" : "init", esp_err_to_name(rc), retryMs);
+        if (sampled) {
+            retryMs = 1000;
+            reconfigured = false;
+        }
+        if (stalled) {
+            ESP_LOGW(tag, "motion stalled unchanged_ms=%u stalls=%u retry_ms=%u",
+                     unsigned(MotionWatchdog::timeoutMs), unsigned(stalls), retryMs);
+            if (reconfigured) {
+                const esp_err_t result = resetSensor();
+                ESP_LOGW(tag, "QMI8658C soft reset: %s", esp_err_to_name(result));
+            }
+            reconfigured = !reconfigured;
+        } else {
+            ESP_LOGW(tag, "motion %s failed: %s retry_ms=%u",
+                     sampled ? "read" : "init", esp_err_to_name(rc), retryMs);
+        }
         vTaskDelay(pdMS_TO_TICKS(retryMs));
         retryMs = std::min(30000u, retryMs*2);
     }
@@ -191,10 +227,10 @@ void reportMotion() {
     state.gapMs = 0;
     portEXIT_CRITICAL(&lock);
     ESP_LOGI(tag, "ready=%d samples=%u xyz=%d,%d,%d peak_mg=%d turns=%u events=%u active=%d "
-             "impulse_mg=%d taps=%u doubles=%u rejected=%u gap_ms=%u read_errors=%u retries=%u",
+             "impulse_mg=%d taps=%u doubles=%u rejected=%u gap_ms=%u read_errors=%u retries=%u stalls=%u",
              int(s.ready), unsigned(s.samples), int(s.axes[0]), int(s.axes[1]), int(s.axes[2]),
              int(std::sqrt(s.peak)*1000.f/8192.f), unsigned(s.turns), unsigned(s.events),
              int(s.motion.shaking), s.impulse*1000/8192, unsigned(s.taps), unsigned(s.doubles),
-             unsigned(s.rejected), unsigned(s.gapMs), unsigned(s.readErrors), unsigned(s.retries));
+             unsigned(s.rejected), unsigned(s.gapMs), unsigned(s.readErrors), unsigned(s.retries), unsigned(s.stalls));
 }
 }  // namespace m2

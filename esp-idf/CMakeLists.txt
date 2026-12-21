@@ -4,9 +4,23 @@ cmake_minimum_required(VERSION 3.16)
 if(NOT DEFINED IDF_TARGET AND NOT DEFINED ENV{IDF_TARGET})
     set(IDF_TARGET esp32)
 endif()
+# 直接使用 idf.py 时同样默认本地版。禁用组件管理器只作用于本次配置，
+# 干净检出无需下载配网、OTA 等联网组件。
+set(REEF_MODE "local" CACHE STRING "local or cubee")
+if(REEF_MODE STREQUAL "local")
+    set(ENV{IDF_COMPONENT_MANAGER} 0)
+    set(REEF_LAYOUT "${CMAKE_CURRENT_SOURCE_DIR}/local.json" CACHE FILEPATH "Local aquarium layout")
+elseif(REEF_MODE STREQUAL "cubee")
+    # 本地构建不加载 lwIP，不能把联网专用的 Kconfig 项放进通用默认值。
+    set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.cubee")
+else()
+    message(FATAL_ERROR "REEF_MODE must be local or cubee")
+endif()
+set(ENV{REEF_MODE} "${REEF_MODE}")
+message(STATUS "Aquarium mode: ${REEF_MODE}")
 set(COMPONENTS main)
 # 使用可比较的固件版本供应用描述和 Cubee versionInfo 共用。
-set(PROJECT_VER "0.1.4")
+set(PROJECT_VER "0.1.5")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # 两种芯片分别锁定解析结果，切换目标不改写另一份锁文件。
 idf_build_set_property(DEPENDENCIES_LOCK "dependencies.lock.${IDF_TARGET}")
