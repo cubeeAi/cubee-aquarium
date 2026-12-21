@@ -1,0 +1,3529 @@
+{
+  "version": 1,
+  "width": 240,
+  "height": 240,
+  "scenes": {
+    "reef-dropoff": {
+      "sand": {
+        "x": 79,
+        "y": 225,
+        "scale": 0.78,
+        "slope": 0.15,
+        "litSide": 1,
+        "tint": [
+          82,
+          99,
+          102
+        ],
+        "exposure": 0.789,
+        "shadow": [
+          11,
+          18,
+          17
+        ],
+        "shadowAlpha": 0.656
+      },
+      "reef": {
+        "x": 58,
+        "y": 212,
+        "scale": 0.78,
+        "slope": 0.16,
+        "litSide": 1,
+        "tint": [
+          104,
+          107,
+          104
+        ],
+        "exposure": 0.859,
+        "shadow": [
+          24,
+          20,
+          18
+        ],
+        "shadowAlpha": 0.702
+      },
+      "cave": {
+        "x": 79,
+        "y": 225,
+        "scale": 0.78,
+        "slope": 0.15,
+        "litSide": 1,
+        "tint": [
+          82,
+          99,
+          102
+        ],
+        "exposure": 0.789,
+        "shadow": [
+          11,
+          18,
+          17
+        ],
+        "shadowAlpha": 0.656
+      },
+      "waterTone": [
+        24,
+        94,
+        172
+      ],
+      "fishLanes": [
+        [
+          170,
+          116,
+          37,
+          10,
+          51
+        ],
+        [
+          154,
+          68,
+          33,
+          8,
+          36
+        ],
+        [
+          159,
+          157,
+          28,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "blue-tang-fish",
+          "world-lutjanus-kasmira",
+          "nachat-akanehanagoi"
+        ],
+        "prop": "sea-fan-coral"
+      }
+    },
+    "sunlit-coral-garden": {
+      "sand": {
+        "x": 145,
+        "y": 222,
+        "scale": 0.96,
+        "slope": -0.06,
+        "litSide": -1,
+        "tint": [
+          101,
+          137,
+          147
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          12,
+          28,
+          32
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 176,
+        "y": 218,
+        "scale": 0.88,
+        "slope": -0.12,
+        "litSide": -1,
+        "tint": [
+          131,
+          141,
+          139
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          29,
+          29,
+          25
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 145,
+        "y": 222,
+        "scale": 0.96,
+        "slope": -0.06,
+        "litSide": -1,
+        "tint": [
+          101,
+          137,
+          147
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          12,
+          28,
+          32
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        25,
+        88,
+        141
+      ],
+      "fishLanes": [
+        [
+          129,
+          111,
+          37,
+          10,
+          51
+        ],
+        [
+          113,
+          63,
+          34,
+          8,
+          36
+        ],
+        [
+          117,
+          152,
+          28,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "clownfish",
+          "blue-tang-fish",
+          "yellow-seahorse"
+        ],
+        "prop": "staghorn-coral"
+      }
+    },
+    "sand-ripple-lagoon": {
+      "sand": {
+        "x": 132,
+        "y": 214,
+        "scale": 0.98,
+        "slope": 0.01,
+        "litSide": -1,
+        "tint": [
+          185,
+          197,
+          190
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          38,
+          42,
+          38
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 173,
+        "y": 214,
+        "scale": 0.91,
+        "slope": -0.14,
+        "litSide": -1,
+        "tint": [
+          165,
+          171,
+          161
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          37,
+          39,
+          35
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 132,
+        "y": 214,
+        "scale": 0.98,
+        "slope": 0.01,
+        "litSide": -1,
+        "tint": [
+          185,
+          197,
+          190
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          38,
+          42,
+          38
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        26,
+        138,
+        145
+      ],
+      "fishLanes": [
+        [
+          127,
+          107,
+          43,
+          10,
+          51
+        ],
+        [
+          109,
+          64,
+          39,
+          8,
+          36
+        ],
+        [
+          114,
+          144,
+          32,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "yellow-tang",
+          "yellow-boxfish",
+          "mandarinfish"
+        ],
+        "prop": "scallop-shell"
+      }
+    },
+    "blue-hole": {
+      "sand": {
+        "x": 126,
+        "y": 226,
+        "scale": 0.85,
+        "slope": -0.02,
+        "litSide": 1,
+        "tint": [
+          98,
+          119,
+          131
+        ],
+        "exposure": 0.909,
+        "shadow": [
+          16,
+          24,
+          29
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 84,
+        "y": 219,
+        "scale": 0.8,
+        "slope": 0.07,
+        "litSide": 1,
+        "tint": [
+          95,
+          104,
+          111
+        ],
+        "exposure": 0.832,
+        "shadow": [
+          16,
+          18,
+          23
+        ],
+        "shadowAlpha": 0.679
+      },
+      "cave": {
+        "x": 175,
+        "y": 218,
+        "scale": 0.94,
+        "slope": -0.09,
+        "litSide": 1,
+        "tint": [
+          96,
+          121,
+          139
+        ],
+        "exposure": 0.916,
+        "shadow": [
+          14,
+          24,
+          30
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        24,
+        110,
+        182
+      ],
+      "fishLanes": [
+        [
+          146,
+          124,
+          37,
+          10,
+          49
+        ],
+        [
+          130,
+          75,
+          39,
+          9,
+          36
+        ],
+        [
+          105,
+          148,
+          39,
+          7,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "clownfish",
+          "blue-tang-fish",
+          "yellow-seahorse"
+        ],
+        "prop": "coral-hideout"
+      },
+      "fishOccluder": [
+        [
+          0,
+          0
+        ],
+        [
+          148,
+          0
+        ],
+        [
+          133,
+          12
+        ],
+        [
+          124,
+          24
+        ],
+        [
+          108,
+          31
+        ],
+        [
+          89,
+          41
+        ],
+        [
+          69,
+          53
+        ],
+        [
+          51,
+          66
+        ],
+        [
+          35,
+          82
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          38,
+          102
+        ],
+        [
+          45,
+          115
+        ],
+        [
+          58,
+          129
+        ],
+        [
+          74,
+          145
+        ],
+        [
+          78,
+          155
+        ],
+        [
+          92,
+          168
+        ],
+        [
+          99,
+          183
+        ],
+        [
+          115,
+          199
+        ],
+        [
+          126,
+          216
+        ],
+        [
+          145,
+          240
+        ],
+        [
+          0,
+          240
+        ]
+      ],
+      "caveOccluder": [
+        [
+          218,
+          169
+        ],
+        [
+          213,
+          175
+        ],
+        [
+          207,
+          184
+        ],
+        [
+          204,
+          190
+        ],
+        [
+          201,
+          196
+        ],
+        [
+          200,
+          201
+        ],
+        [
+          196,
+          206
+        ],
+        [
+          194,
+          213
+        ],
+        [
+          191,
+          219
+        ],
+        [
+          190,
+          225
+        ],
+        [
+          186,
+          232
+        ],
+        [
+          184,
+          240
+        ],
+        [
+          240,
+          240
+        ],
+        [
+          240,
+          158
+        ]
+      ]
+    },
+    "fan-coral-wall": {
+      "sand": {
+        "x": 181,
+        "y": 226,
+        "scale": 0.87,
+        "slope": 0.04,
+        "litSide": 1,
+        "tint": [
+          93,
+          119,
+          119
+        ],
+        "exposure": 0.889,
+        "shadow": [
+          13,
+          24,
+          24
+        ],
+        "shadowAlpha": 0.71
+      },
+      "reef": {
+        "x": 137,
+        "y": 215,
+        "scale": 0.9,
+        "slope": 0.08,
+        "litSide": 1,
+        "tint": [
+          95,
+          112,
+          111
+        ],
+        "exposure": 0.856,
+        "shadow": [
+          18,
+          20,
+          19
+        ],
+        "shadowAlpha": 0.69
+      },
+      "cave": {
+        "x": 181,
+        "y": 226,
+        "scale": 0.87,
+        "slope": 0.04,
+        "litSide": 1,
+        "tint": [
+          93,
+          119,
+          119
+        ],
+        "exposure": 0.889,
+        "shadow": [
+          13,
+          24,
+          24
+        ],
+        "shadowAlpha": 0.71
+      },
+      "waterTone": [
+        25,
+        107,
+        122
+      ],
+      "fishLanes": [
+        [
+          157,
+          115,
+          30,
+          10,
+          51
+        ],
+        [
+          144,
+          71,
+          28,
+          8,
+          36
+        ],
+        [
+          148,
+          153,
+          23,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "nachat-royalgramma",
+          "nachat-akanehanagoi",
+          "longnose-butterflyfish"
+        ],
+        "prop": "tube-sponge"
+      }
+    },
+    "seagrass-current": {
+      "sand": {
+        "x": 143,
+        "y": 220,
+        "scale": 0.89,
+        "slope": 0.03,
+        "litSide": -1,
+        "tint": [
+          125,
+          132,
+          109
+        ],
+        "exposure": 0.891,
+        "shadow": [
+          17,
+          21,
+          6
+        ],
+        "shadowAlpha": 0.669
+      },
+      "reef": {
+        "x": 97,
+        "y": 216,
+        "scale": 0.87,
+        "slope": 0.09,
+        "litSide": -1,
+        "tint": [
+          148,
+          154,
+          140
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          28,
+          32,
+          23
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 143,
+        "y": 220,
+        "scale": 0.89,
+        "slope": 0.03,
+        "litSide": -1,
+        "tint": [
+          125,
+          132,
+          109
+        ],
+        "exposure": 0.891,
+        "shadow": [
+          17,
+          21,
+          6
+        ],
+        "shadowAlpha": 0.669
+      },
+      "waterTone": [
+        56,
+        111,
+        78
+      ],
+      "fishLanes": [
+        [
+          136,
+          112,
+          42,
+          10,
+          51
+        ],
+        [
+          118,
+          66,
+          38,
+          8,
+          36
+        ],
+        [
+          123,
+          152,
+          31,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "yellow-seahorse",
+          "nachat-debasuzume",
+          "leafy-seadragon"
+        ],
+        "prop": "clam-shell"
+      }
+    },
+    "rocky-tide-gully": {
+      "sand": {
+        "x": 131,
+        "y": 223,
+        "scale": 0.87,
+        "slope": 0.05,
+        "litSide": 1,
+        "tint": [
+          118,
+          126,
+          118
+        ],
+        "exposure": 0.906,
+        "shadow": [
+          22,
+          21,
+          16
+        ],
+        "shadowAlpha": 0.699
+      },
+      "reef": {
+        "x": 172,
+        "y": 213,
+        "scale": 0.88,
+        "slope": -0.11,
+        "litSide": 1,
+        "tint": [
+          108,
+          118,
+          116
+        ],
+        "exposure": 0.928,
+        "shadow": [
+          24,
+          25,
+          24
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 131,
+        "y": 223,
+        "scale": 0.87,
+        "slope": 0.05,
+        "litSide": 1,
+        "tint": [
+          118,
+          126,
+          118
+        ],
+        "exposure": 0.906,
+        "shadow": [
+          22,
+          21,
+          16
+        ],
+        "shadowAlpha": 0.699
+      },
+      "waterTone": [
+        26,
+        128,
+        138
+      ],
+      "fishLanes": [
+        [
+          131,
+          111,
+          35,
+          10,
+          51
+        ],
+        [
+          115,
+          69,
+          32,
+          8,
+          36
+        ],
+        [
+          120,
+          147,
+          26,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "nachat-kagokakidai",
+          "nachat-kasago",
+          "nachat-mebaru"
+        ],
+        "prop": "weathered-boulder"
+      }
+    },
+    "kelp-cathedral": {
+      "sand": {
+        "x": 128,
+        "y": 220,
+        "scale": 0.84,
+        "slope": -0.02,
+        "litSide": -1,
+        "tint": [
+          125,
+          147,
+          138
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          26,
+          34,
+          28
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 88,
+        "y": 215,
+        "scale": 0.86,
+        "slope": 0.09,
+        "litSide": -1,
+        "tint": [
+          104,
+          114,
+          104
+        ],
+        "exposure": 0.898,
+        "shadow": [
+          23,
+          24,
+          18
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 128,
+        "y": 220,
+        "scale": 0.84,
+        "slope": -0.02,
+        "litSide": -1,
+        "tint": [
+          125,
+          147,
+          138
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          26,
+          34,
+          28
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        30,
+        126,
+        134
+      ],
+      "fishLanes": [
+        [
+          131,
+          121,
+          34,
+          10,
+          51
+        ],
+        [
+          116,
+          78,
+          31,
+          8,
+          36
+        ],
+        [
+          120,
+          159,
+          26,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "nachat-tatejima",
+          "nachat-royalgramma",
+          "nachat-debasuzume"
+        ],
+        "prop": "purple-sea-urchin"
+      }
+    },
+    "wreck-keel": {
+      "sand": {
+        "x": 161,
+        "y": 221,
+        "scale": 0.9,
+        "slope": 0.04,
+        "litSide": 1,
+        "tint": [
+          119,
+          136,
+          132
+        ],
+        "exposure": 0.939,
+        "shadow": [
+          17,
+          23,
+          21
+        ],
+        "shadowAlpha": 0.707
+      },
+      "reef": {
+        "x": 101,
+        "y": 214,
+        "scale": 0.86,
+        "slope": 0.11,
+        "litSide": 1,
+        "tint": [
+          101,
+          101,
+          93
+        ],
+        "exposure": 0.799,
+        "shadow": [
+          18,
+          17,
+          12
+        ],
+        "shadowAlpha": 0.654
+      },
+      "cave": {
+        "x": 161,
+        "y": 221,
+        "scale": 0.9,
+        "slope": 0.04,
+        "litSide": 1,
+        "tint": [
+          119,
+          136,
+          132
+        ],
+        "exposure": 0.939,
+        "shadow": [
+          17,
+          23,
+          21
+        ],
+        "shadowAlpha": 0.707
+      },
+      "waterTone": [
+        25,
+        92,
+        118
+      ],
+      "fishLanes": [
+        [
+          167,
+          115,
+          36,
+          10,
+          51
+        ],
+        [
+          151,
+          72,
+          32,
+          8,
+          36
+        ],
+        [
+          156,
+          153,
+          27,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "lionfish",
+          "nachat-kijihata",
+          "world-lutjanus-kasmira"
+        ],
+        "prop": "ship-anchor"
+      }
+    },
+    "volcanic-reef": {
+      "sand": {
+        "x": 124,
+        "y": 223,
+        "scale": 0.83,
+        "slope": -0.02,
+        "litSide": 1,
+        "tint": [
+          153,
+          167,
+          160
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          36,
+          40,
+          34
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 177,
+        "y": 213,
+        "scale": 0.84,
+        "slope": -0.12,
+        "litSide": 1,
+        "tint": [
+          97,
+          102,
+          95
+        ],
+        "exposure": 0.799,
+        "shadow": [
+          17,
+          17,
+          12
+        ],
+        "shadowAlpha": 0.653
+      },
+      "cave": {
+        "x": 124,
+        "y": 223,
+        "scale": 0.83,
+        "slope": -0.02,
+        "litSide": 1,
+        "tint": [
+          153,
+          167,
+          160
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          36,
+          40,
+          34
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        24,
+        165,
+        190
+      ],
+      "fishLanes": [
+        [
+          141,
+          111,
+          42,
+          10,
+          51
+        ],
+        [
+          123,
+          66,
+          38,
+          8,
+          36
+        ],
+        [
+          128,
+          150,
+          31,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "nachat-mongara",
+          "nachat-akahata",
+          "yellow-tang"
+        ],
+        "prop": "basalt-column-rock"
+      }
+    },
+    "sponge-escarpment": {
+      "sand": {
+        "x": 166,
+        "y": 220,
+        "scale": 0.89,
+        "slope": 0.06,
+        "litSide": 1,
+        "tint": [
+          143,
+          172,
+          178
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          23,
+          34,
+          36
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 113,
+        "y": 215,
+        "scale": 0.89,
+        "slope": 0.12,
+        "litSide": 1,
+        "tint": [
+          144,
+          149,
+          143
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          34,
+          34,
+          29
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 166,
+        "y": 220,
+        "scale": 0.89,
+        "slope": 0.06,
+        "litSide": 1,
+        "tint": [
+          143,
+          172,
+          178
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          23,
+          34,
+          36
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        26,
+        131,
+        189
+      ],
+      "fishLanes": [
+        [
+          141,
+          115,
+          33,
+          10,
+          51
+        ],
+        [
+          127,
+          72,
+          30,
+          8,
+          36
+        ],
+        [
+          131,
+          153,
+          24,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "world-pygoplites-diacanthus",
+          "longnose-butterflyfish",
+          "nachat-debasuzume"
+        ],
+        "prop": "tube-sponge"
+      }
+    },
+    "coral-sand-canyon": {
+      "sand": {
+        "x": 141,
+        "y": 216,
+        "scale": 0.85,
+        "slope": -0.03,
+        "litSide": -1,
+        "tint": [
+          167,
+          191,
+          197
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          35,
+          43,
+          45
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 91,
+        "y": 217,
+        "scale": 0.82,
+        "slope": 0.14,
+        "litSide": -1,
+        "tint": [
+          145,
+          160,
+          161
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          32,
+          39,
+          39
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 141,
+        "y": 216,
+        "scale": 0.85,
+        "slope": -0.03,
+        "litSide": -1,
+        "tint": [
+          167,
+          191,
+          197
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          35,
+          43,
+          45
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        24,
+        87,
+        143
+      ],
+      "fishLanes": [
+        [
+          141,
+          112,
+          35,
+          10,
+          51
+        ],
+        [
+          125,
+          66,
+          32,
+          8,
+          36
+        ],
+        [
+          130,
+          152,
+          26,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "moorish-idol",
+          "nachat-akanehanagoi",
+          "yellow-boxfish"
+        ],
+        "prop": "giant-clam"
+      }
+    },
+    "dusk-reef": {
+      "sand": {
+        "x": 106,
+        "y": 226,
+        "scale": 0.88,
+        "slope": -0.05,
+        "litSide": 1,
+        "tint": [
+          78,
+          71,
+          72
+        ],
+        "exposure": 0.666,
+        "shadow": [
+          15,
+          10,
+          10
+        ],
+        "shadowAlpha": 0.592
+      },
+      "reef": {
+        "x": 143,
+        "y": 217,
+        "scale": 0.88,
+        "slope": -0.13,
+        "litSide": 1,
+        "tint": [
+          86,
+          72,
+          70
+        ],
+        "exposure": 0.66,
+        "shadow": [
+          14,
+          8,
+          8
+        ],
+        "shadowAlpha": 0.578
+      },
+      "cave": {
+        "x": 106,
+        "y": 226,
+        "scale": 0.88,
+        "slope": -0.05,
+        "litSide": 1,
+        "tint": [
+          78,
+          71,
+          72
+        ],
+        "exposure": 0.666,
+        "shadow": [
+          15,
+          10,
+          10
+        ],
+        "shadowAlpha": 0.592
+      },
+      "waterTone": [
+        53,
+        66,
+        106
+      ],
+      "fishLanes": [
+        [
+          126,
+          115,
+          39,
+          10,
+          51
+        ],
+        [
+          109,
+          72,
+          36,
+          8,
+          36
+        ],
+        [
+          114,
+          152,
+          30,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "lionfish",
+          "nachat-royalgramma",
+          "nachat-madai"
+        ],
+        "prop": "orange-starfish"
+      }
+    },
+    "moonlit-reef": {
+      "sand": {
+        "x": 151,
+        "y": 222,
+        "scale": 0.82,
+        "slope": 0.01,
+        "litSide": 1,
+        "tint": [
+          84,
+          99,
+          110
+        ],
+        "exposure": 0.826,
+        "shadow": [
+          12,
+          21,
+          27
+        ],
+        "shadowAlpha": 0.692
+      },
+      "reef": {
+        "x": 113,
+        "y": 214,
+        "scale": 0.82,
+        "slope": 0.13,
+        "litSide": 1,
+        "tint": [
+          70,
+          79,
+          85
+        ],
+        "exposure": 0.743,
+        "shadow": [
+          12,
+          18,
+          22
+        ],
+        "shadowAlpha": 0.663
+      },
+      "cave": {
+        "x": 151,
+        "y": 222,
+        "scale": 0.82,
+        "slope": 0.01,
+        "litSide": 1,
+        "tint": [
+          84,
+          99,
+          110
+        ],
+        "exposure": 0.826,
+        "shadow": [
+          12,
+          21,
+          27
+        ],
+        "shadowAlpha": 0.692
+      },
+      "waterTone": [
+        34,
+        63,
+        84
+      ],
+      "fishLanes": [
+        [
+          133,
+          114,
+          39,
+          10,
+          51
+        ],
+        [
+          116,
+          69,
+          35,
+          8,
+          36
+        ],
+        [
+          121,
+          153,
+          29,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "spotted-eagle-ray",
+          "nachat-houbou",
+          "yellow-seahorse"
+        ],
+        "prop": "limestone-boulder"
+      }
+    },
+    "mesophotic-reef": {
+      "sand": {
+        "x": 151,
+        "y": 225,
+        "scale": 0.76,
+        "slope": -0.03,
+        "litSide": -1,
+        "tint": [
+          59,
+          84,
+          106
+        ],
+        "exposure": 0.733,
+        "shadow": [
+          1,
+          17,
+          27
+        ],
+        "shadowAlpha": 0.639
+      },
+      "reef": {
+        "x": 91,
+        "y": 217,
+        "scale": 0.77,
+        "slope": 0.09,
+        "litSide": -1,
+        "tint": [
+          70,
+          83,
+          91
+        ],
+        "exposure": 0.716,
+        "shadow": [
+          10,
+          14,
+          15
+        ],
+        "shadowAlpha": 0.621
+      },
+      "cave": {
+        "x": 151,
+        "y": 225,
+        "scale": 0.76,
+        "slope": -0.03,
+        "litSide": -1,
+        "tint": [
+          59,
+          84,
+          106
+        ],
+        "exposure": 0.733,
+        "shadow": [
+          1,
+          17,
+          27
+        ],
+        "shadowAlpha": 0.639
+      },
+      "waterTone": [
+        25,
+        65,
+        131
+      ],
+      "fishLanes": [
+        [
+          140,
+          116,
+          35,
+          10,
+          51
+        ],
+        [
+          124,
+          70,
+          32,
+          8,
+          36
+        ],
+        [
+          129,
+          155,
+          26,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "longnose-butterflyfish",
+          "nachat-kinmedai",
+          "world-lutjanus-kasmira"
+        ],
+        "prop": "sea-fan-coral"
+      }
+    },
+    "reef-pinnacles": {
+      "sand": {
+        "x": 116,
+        "y": 224,
+        "scale": 0.86,
+        "slope": 0.03,
+        "litSide": -1,
+        "tint": [
+          96,
+          111,
+          115
+        ],
+        "exposure": 0.853,
+        "shadow": [
+          15,
+          20,
+          21
+        ],
+        "shadowAlpha": 0.686
+      },
+      "reef": {
+        "x": 162,
+        "y": 215,
+        "scale": 0.88,
+        "slope": -0.1,
+        "litSide": -1,
+        "tint": [
+          110,
+          114,
+          114
+        ],
+        "exposure": 0.884,
+        "shadow": [
+          19,
+          22,
+          21
+        ],
+        "shadowAlpha": 0.706
+      },
+      "cave": {
+        "x": 116,
+        "y": 224,
+        "scale": 0.86,
+        "slope": 0.03,
+        "litSide": -1,
+        "tint": [
+          96,
+          111,
+          115
+        ],
+        "exposure": 0.853,
+        "shadow": [
+          15,
+          20,
+          21
+        ],
+        "shadowAlpha": 0.686
+      },
+      "waterTone": [
+        24,
+        102,
+        180
+      ],
+      "fishLanes": [
+        [
+          124,
+          113,
+          43,
+          10,
+          51
+        ],
+        [
+          105,
+          68,
+          39,
+          8,
+          36
+        ],
+        [
+          110,
+          152,
+          32,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "nachat-hatatate",
+          "nachat-debasuzume",
+          "yellow-tang"
+        ],
+        "prop": "table-coral"
+      }
+    },
+    "mangrove-edge": {
+      "sand": {
+        "x": 137,
+        "y": 220,
+        "scale": 0.91,
+        "slope": 0,
+        "litSide": -1,
+        "tint": [
+          177,
+          181,
+          169
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          36,
+          37,
+          30
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 91,
+        "y": 218,
+        "scale": 0.86,
+        "slope": 0.05,
+        "litSide": -1,
+        "tint": [
+          162,
+          163,
+          149
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          36,
+          35,
+          28
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 137,
+        "y": 220,
+        "scale": 0.91,
+        "slope": 0,
+        "litSide": -1,
+        "tint": [
+          177,
+          181,
+          169
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          36,
+          37,
+          30
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        33,
+        132,
+        128
+      ],
+      "fishLanes": [
+        [
+          124,
+          117,
+          42,
+          10,
+          51
+        ],
+        [
+          106,
+          74,
+          38,
+          8,
+          36
+        ],
+        [
+          111,
+          154,
+          31,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "nachat-bora",
+          "nachat-seabass",
+          "nachat-aigo"
+        ],
+        "prop": "hermit-crab"
+      }
+    },
+    "shell-bank": {
+      "sand": {
+        "x": 154,
+        "y": 218,
+        "scale": 0.94,
+        "slope": -0.01,
+        "litSide": -1,
+        "tint": [
+          172,
+          180,
+          180
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          34,
+          36,
+          35
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 105,
+        "y": 216,
+        "scale": 0.9,
+        "slope": 0.09,
+        "litSide": -1,
+        "tint": [
+          140,
+          144,
+          143
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          26,
+          25,
+          24
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 154,
+        "y": 218,
+        "scale": 0.94,
+        "slope": -0.01,
+        "litSide": -1,
+        "tint": [
+          172,
+          180,
+          180
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          34,
+          36,
+          35
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        25,
+        104,
+        158
+      ],
+      "fishLanes": [
+        [
+          133,
+          115,
+          41,
+          10,
+          51
+        ],
+        [
+          115,
+          73,
+          37,
+          8,
+          36
+        ],
+        [
+          120,
+          152,
+          30,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "yellow-boxfish",
+          "nachat-shirogisu",
+          "nachat-hirame"
+        ],
+        "prop": "queen-conch-shell"
+      }
+    },
+    "breaker-crest": {
+      "sand": {
+        "x": 141,
+        "y": 223,
+        "scale": 0.9,
+        "slope": -0.02,
+        "litSide": -1,
+        "tint": [
+          128,
+          144,
+          130
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          36,
+          31,
+          16
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 86,
+        "y": 217,
+        "scale": 0.9,
+        "slope": 0.08,
+        "litSide": -1,
+        "tint": [
+          119,
+          124,
+          116
+        ],
+        "exposure": 0.893,
+        "shadow": [
+          22,
+          19,
+          14
+        ],
+        "shadowAlpha": 0.687
+      },
+      "cave": {
+        "x": 141,
+        "y": 223,
+        "scale": 0.9,
+        "slope": -0.02,
+        "litSide": -1,
+        "tint": [
+          128,
+          144,
+          130
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          36,
+          31,
+          16
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        25,
+        127,
+        157
+      ],
+      "fishLanes": [
+        [
+          143,
+          110,
+          45,
+          10,
+          51
+        ],
+        [
+          123,
+          66,
+          41,
+          8,
+          36
+        ],
+        [
+          128,
+          149,
+          34,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "blue-tang-fish",
+          "nachat-togecho",
+          "nachat-nishikianago"
+        ],
+        "prop": "staghorn-coral"
+      }
+    },
+    "anemone-ledge": {
+      "sand": {
+        "x": 111,
+        "y": 220,
+        "scale": 0.88,
+        "slope": -0.04,
+        "litSide": -1,
+        "tint": [
+          147,
+          158,
+          155
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          33,
+          37,
+          34
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 81,
+        "y": 217,
+        "scale": 0.84,
+        "slope": 0.07,
+        "litSide": -1,
+        "tint": [
+          132,
+          150,
+          149
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          31,
+          37,
+          35
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 111,
+        "y": 220,
+        "scale": 0.88,
+        "slope": -0.04,
+        "litSide": -1,
+        "tint": [
+          147,
+          158,
+          155
+        ],
+        "exposure": 0.97,
+        "shadow": [
+          33,
+          37,
+          34
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        25,
+        88,
+        134
+      ],
+      "fishLanes": [
+        [
+          124,
+          112,
+          36,
+          10,
+          51
+        ],
+        [
+          108,
+          69,
+          33,
+          8,
+          36
+        ],
+        [
+          112,
+          150,
+          27,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "clownfish",
+          "yellow-tang",
+          "mandarinfish"
+        ],
+        "prop": "brain-coral"
+      }
+    },
+    "gorgonian-grotto": {
+      "sand": {
+        "x": 136,
+        "y": 224,
+        "scale": 0.87,
+        "slope": 0.03,
+        "litSide": -1,
+        "tint": [
+          80,
+          85,
+          82
+        ],
+        "exposure": 0.698,
+        "shadow": [
+          12,
+          11,
+          9
+        ],
+        "shadowAlpha": 0.593
+      },
+      "reef": {
+        "x": 178,
+        "y": 219,
+        "scale": 0.83,
+        "slope": -0.07,
+        "litSide": -1,
+        "tint": [
+          80,
+          79,
+          74
+        ],
+        "exposure": 0.697,
+        "shadow": [
+          14,
+          12,
+          9
+        ],
+        "shadowAlpha": 0.608
+      },
+      "cave": {
+        "x": 136,
+        "y": 224,
+        "scale": 0.87,
+        "slope": 0.03,
+        "litSide": -1,
+        "tint": [
+          80,
+          85,
+          82
+        ],
+        "exposure": 0.698,
+        "shadow": [
+          12,
+          11,
+          9
+        ],
+        "shadowAlpha": 0.593
+      },
+      "waterTone": [
+        25,
+        147,
+        190
+      ],
+      "fishLanes": [
+        [
+          124,
+          117,
+          43,
+          10,
+          51
+        ],
+        [
+          106,
+          77,
+          39,
+          8,
+          36
+        ],
+        [
+          111,
+          151,
+          32,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "nachat-royalgramma",
+          "world-pygoplites-diacanthus",
+          "lionfish"
+        ],
+        "prop": "sea-pen-coral"
+      }
+    },
+    "deep-reef": {
+      "sand": {
+        "x": 151,
+        "y": 221,
+        "scale": 0.9,
+        "slope": 0.01,
+        "litSide": -1,
+        "tint": [
+          55,
+          61,
+          67
+        ],
+        "exposure": 0.642,
+        "shadow": [
+          9,
+          13,
+          15
+        ],
+        "shadowAlpha": 0.607
+      },
+      "reef": {
+        "x": 171,
+        "y": 218,
+        "scale": 0.9,
+        "slope": -0.02,
+        "litSide": -1,
+        "tint": [
+          47,
+          53,
+          59
+        ],
+        "exposure": 0.587,
+        "shadow": [
+          6,
+          9,
+          11
+        ],
+        "shadowAlpha": 0.569
+      },
+      "cave": {
+        "x": 151,
+        "y": 221,
+        "scale": 0.9,
+        "slope": 0.01,
+        "litSide": -1,
+        "tint": [
+          55,
+          61,
+          67
+        ],
+        "exposure": 0.642,
+        "shadow": [
+          9,
+          13,
+          15
+        ],
+        "shadowAlpha": 0.607
+      },
+      "waterTone": [
+        24,
+        35,
+        52
+      ],
+      "fishLanes": [
+        [
+          129,
+          112,
+          47,
+          10,
+          51
+        ],
+        [
+          108,
+          72,
+          42,
+          8,
+          36
+        ],
+        [
+          114,
+          146,
+          35,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "clownfish",
+          "blue-tang-fish",
+          "yellow-seahorse"
+        ],
+        "prop": "sea-fan-coral"
+      }
+    },
+    "seagrass-cove": {
+      "sand": {
+        "x": 147,
+        "y": 217,
+        "scale": 0.92,
+        "slope": 0.02,
+        "litSide": -1,
+        "tint": [
+          87,
+          98,
+          95
+        ],
+        "exposure": 0.85,
+        "shadow": [
+          21,
+          24,
+          21
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 98,
+        "y": 217,
+        "scale": 0.91,
+        "slope": 0.05,
+        "litSide": -1,
+        "tint": [
+          81,
+          91,
+          87
+        ],
+        "exposure": 0.794,
+        "shadow": [
+          19,
+          20,
+          17
+        ],
+        "shadowAlpha": 0.686
+      },
+      "cave": {
+        "x": 147,
+        "y": 217,
+        "scale": 0.92,
+        "slope": 0.02,
+        "litSide": -1,
+        "tint": [
+          87,
+          98,
+          95
+        ],
+        "exposure": 0.85,
+        "shadow": [
+          21,
+          24,
+          21
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        25,
+        57,
+        60
+      ],
+      "fishLanes": [
+        [
+          129,
+          113,
+          47,
+          10,
+          51
+        ],
+        [
+          108,
+          72,
+          43,
+          8,
+          36
+        ],
+        [
+          114,
+          149,
+          36,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "leafy-seadragon",
+          "nachat-debasuzume",
+          "yellow-seahorse"
+        ],
+        "prop": "kelp-seaweed"
+      }
+    },
+    "reef-channel": {
+      "sand": {
+        "x": 157,
+        "y": 217,
+        "scale": 0.95,
+        "slope": -0.03,
+        "litSide": -1,
+        "tint": [
+          98,
+          109,
+          116
+        ],
+        "exposure": 0.969,
+        "shadow": [
+          25,
+          32,
+          35
+        ],
+        "shadowAlpha": 0.72
+      },
+      "reef": {
+        "x": 173,
+        "y": 213,
+        "scale": 0.93,
+        "slope": -0.06,
+        "litSide": -1,
+        "tint": [
+          94,
+          105,
+          112
+        ],
+        "exposure": 0.945,
+        "shadow": [
+          24,
+          30,
+          34
+        ],
+        "shadowAlpha": 0.72
+      },
+      "cave": {
+        "x": 157,
+        "y": 217,
+        "scale": 0.95,
+        "slope": -0.03,
+        "litSide": -1,
+        "tint": [
+          98,
+          109,
+          116
+        ],
+        "exposure": 0.969,
+        "shadow": [
+          25,
+          32,
+          35
+        ],
+        "shadowAlpha": 0.72
+      },
+      "waterTone": [
+        24,
+        35,
+        54
+      ],
+      "fishLanes": [
+        [
+          129,
+          112,
+          47,
+          10,
+          51
+        ],
+        [
+          108,
+          71,
+          43,
+          8,
+          36
+        ],
+        [
+          114,
+          148,
+          36,
+          8,
+          39
+        ]
+      ],
+      "recommendation": {
+        "fish": [
+          "clownfish",
+          "blue-tang-fish",
+          "yellow-seahorse"
+        ],
+        "prop": "coral-hideout"
+      }
+    }
+  },
+  "props": {
+    "coral-hideout": {
+      "rect": [
+        0,
+        0,
+        124,
+        64
+      ],
+      "size": 85,
+      "seat": "cave",
+      "luma": 72,
+      "footprint": [
+        [
+          0,
+          0.28225806451612906
+        ],
+        [
+          0.6209677419354839,
+          1
+        ]
+      ]
+    },
+    "blue-linckia-starfish": {
+      "rect": [
+        6,
+        26,
+        84,
+        44
+      ],
+      "size": 28,
+      "seat": "sand",
+      "luma": 92,
+      "footprint": [
+        [
+          0.30952380952380953,
+          0.38095238095238093
+        ],
+        [
+          0.5952380952380952,
+          0.7023809523809523
+        ]
+      ]
+    },
+    "brain-coral": {
+      "rect": [
+        7,
+        6,
+        82,
+        84
+      ],
+      "size": 26,
+      "seat": "reef",
+      "luma": 109,
+      "footprint": [
+        [
+          0.15853658536585366,
+          0.8414634146341463
+        ]
+      ]
+    },
+    "clam-shell": {
+      "rect": [
+        6,
+        21,
+        84,
+        54
+      ],
+      "size": 26,
+      "seat": "sand",
+      "luma": 133,
+      "footprint": [
+        [
+          0.2261904761904762,
+          0.2976190476190476
+        ],
+        [
+          0.5238095238095238,
+          0.9523809523809523
+        ]
+      ]
+    },
+    "elkhorn-coral": {
+      "rect": [
+        6,
+        17,
+        84,
+        63
+      ],
+      "size": 35,
+      "seat": "reef",
+      "luma": 89,
+      "footprint": [
+        [
+          0.4166666666666667,
+          0.6309523809523809
+        ]
+      ]
+    },
+    "giant-clam": {
+      "rect": [
+        6,
+        19,
+        84,
+        58
+      ],
+      "size": 36,
+      "seat": "sand",
+      "luma": 127,
+      "footprint": [
+        [
+          0.14285714285714285,
+          0.8571428571428571
+        ]
+      ]
+    },
+    "orange-starfish": {
+      "rect": [
+        9,
+        6,
+        78,
+        84
+      ],
+      "size": 26,
+      "seat": "sand",
+      "luma": 91,
+      "footprint": [
+        [
+          0.1794871794871795,
+          0.3076923076923077
+        ],
+        [
+          0.6282051282051282,
+          0.8205128205128205
+        ]
+      ]
+    },
+    "scallop-shell": {
+      "rect": [
+        9,
+        6,
+        78,
+        84
+      ],
+      "size": 22,
+      "seat": "sand",
+      "luma": 105,
+      "footprint": [
+        [
+          0.11538461538461539,
+          0.717948717948718
+        ]
+      ]
+    },
+    "sea-fan-coral": {
+      "rect": [
+        13,
+        6,
+        70,
+        84
+      ],
+      "size": 35,
+      "seat": "reef",
+      "luma": 114,
+      "footprint": [
+        [
+          0.38571428571428573,
+          0.6285714285714286
+        ]
+      ]
+    },
+    "sea-pen-coral": {
+      "rect": [
+        31,
+        6,
+        34,
+        84
+      ],
+      "size": 38,
+      "seat": "reef",
+      "luma": 87,
+      "footprint": [
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    "staghorn-coral": {
+      "rect": [
+        6,
+        14,
+        84,
+        68
+      ],
+      "size": 35,
+      "seat": "reef",
+      "luma": 131,
+      "footprint": [
+        [
+          0.2857142857142857,
+          0.6785714285714286
+        ],
+        [
+          0.7261904761904762,
+          0.7976190476190477
+        ]
+      ]
+    },
+    "table-coral": {
+      "rect": [
+        6,
+        23,
+        84,
+        50
+      ],
+      "size": 35,
+      "seat": "reef",
+      "luma": 116,
+      "footprint": [
+        [
+          0.2857142857142857,
+          0.7142857142857143
+        ]
+      ]
+    },
+    "tube-sponge": {
+      "rect": [
+        22,
+        6,
+        52,
+        84
+      ],
+      "size": 32,
+      "seat": "reef",
+      "luma": 98,
+      "footprint": [
+        [
+          0.09615384615384616,
+          0.9038461538461539
+        ]
+      ]
+    },
+    "abalone-shell": {
+      "rect": [
+        6,
+        18,
+        85,
+        60
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 157,
+      "footprint": [
+        [
+          0.16470588235294117,
+          0.8470588235294118
+        ]
+      ]
+    },
+    "acorn-barnacle-cluster": {
+      "rect": [
+        6,
+        11,
+        85,
+        74
+      ],
+      "size": 24,
+      "seat": "reef",
+      "luma": 107,
+      "footprint": [
+        [
+          0.17647058823529413,
+          0.8470588235294118
+        ]
+      ]
+    },
+    "basalt-column-rock": {
+      "rect": [
+        7,
+        6,
+        82,
+        85
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 91,
+      "footprint": [
+        [
+          0.012195121951219513,
+          0.9878048780487805
+        ]
+      ]
+    },
+    "blue-mussel-shell": {
+      "rect": [
+        10,
+        6,
+        76,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 114,
+      "footprint": [
+        [
+          0.25,
+          0.7763157894736842
+        ]
+      ]
+    },
+    "blue-ringed-octopus": {
+      "rect": [
+        6,
+        20,
+        85,
+        56
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 153,
+      "footprint": [
+        [
+          0.08235294117647059,
+          0.24705882352941178
+        ],
+        [
+          0.43529411764705883,
+          0.5058823529411764
+        ],
+        [
+          0.6941176470588235,
+          0.8352941176470589
+        ]
+      ]
+    },
+    "brain-coral-specimen": {
+      "rect": [
+        11,
+        6,
+        74,
+        85
+      ],
+      "size": 41,
+      "seat": "reef",
+      "luma": 74,
+      "footprint": [
+        [
+          0.02702702702702703,
+          0.8918918918918919
+        ]
+      ]
+    },
+    "brass-diving-helmet": {
+      "rect": [
+        16,
+        6,
+        64,
+        85
+      ],
+      "size": 32,
+      "seat": "sand",
+      "luma": 66,
+      "footprint": [
+        [
+          0.0625,
+          0.671875
+        ]
+      ]
+    },
+    "brittle-star": {
+      "rect": [
+        10,
+        6,
+        76,
+        84
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 102,
+      "footprint": [
+        [
+          0.23684210526315788,
+          0.3157894736842105
+        ],
+        [
+          0.6578947368421053,
+          0.7631578947368421
+        ]
+      ]
+    },
+    "chambered-nautilus": {
+      "rect": [
+        13,
+        6,
+        70,
+        84
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 162,
+      "footprint": [
+        [
+          0.1,
+          0.2
+        ],
+        [
+          0.24285714285714285,
+          0.8142857142857143
+        ]
+      ]
+    },
+    "cone-snail-shell": {
+      "rect": [
+        22,
+        6,
+        52,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 132,
+      "footprint": [
+        [
+          0.038461538461538464,
+          0.9423076923076923
+        ]
+      ]
+    },
+    "cowrie-shell": {
+      "rect": [
+        19,
+        6,
+        58,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 147,
+      "footprint": [
+        [
+          0.20689655172413793,
+          0.7931034482758621
+        ]
+      ]
+    },
+    "crown-of-thorns-starfish": {
+      "rect": [
+        6,
+        30,
+        84,
+        36
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 59,
+      "footprint": [
+        [
+          0.23809523809523808,
+          0.36904761904761907
+        ],
+        [
+          0.5714285714285714,
+          0.6666666666666666
+        ]
+      ]
+    },
+    "fan-mussel-shell": {
+      "rect": [
+        6,
+        6,
+        84,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 54,
+      "footprint": [
+        [
+          0.2261904761904762,
+          0.9047619047619048
+        ]
+      ]
+    },
+    "fiddler-crab": {
+      "rect": [
+        6,
+        20,
+        85,
+        56
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 110,
+      "footprint": [
+        [
+          0.7529411764705882,
+          0.9058823529411765
+        ]
+      ]
+    },
+    "fish-fossil": {
+      "rect": [
+        6,
+        20,
+        85,
+        56
+      ],
+      "size": 34,
+      "seat": "sand",
+      "luma": 167,
+      "footprint": [
+        [
+          0.23529411764705882,
+          0.9058823529411765
+        ]
+      ]
+    },
+    "flat-slate-rock": {
+      "rect": [
+        6,
+        31,
+        85,
+        34
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 75,
+      "footprint": [
+        [
+          0.36470588235294116,
+          0.8470588235294118
+        ]
+      ]
+    },
+    "flat-stepping-stone": {
+      "rect": [
+        6,
+        31,
+        85,
+        34
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 60,
+      "footprint": [
+        [
+          0.1411764705882353,
+          0.8117647058823529
+        ]
+      ]
+    },
+    "giant-triton-shell": {
+      "rect": [
+        18,
+        6,
+        60,
+        84
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 166,
+      "footprint": [
+        [
+          0.06666666666666667,
+          0.75
+        ]
+      ]
+    },
+    "granite-cliff-rock": {
+      "rect": [
+        20,
+        6,
+        56,
+        85
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 117,
+      "footprint": [
+        [
+          0.017857142857142856,
+          1
+        ]
+      ]
+    },
+    "harbor-mooring-bollard": {
+      "rect": [
+        11,
+        6,
+        74,
+        85
+      ],
+      "size": 34,
+      "seat": "sand",
+      "luma": 75,
+      "footprint": [
+        [
+          0,
+          0.8918918918918919
+        ]
+      ]
+    },
+    "hermit-crab": {
+      "rect": [
+        6,
+        11,
+        85,
+        74
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 146,
+      "footprint": [
+        [
+          0.058823529411764705,
+          0.15294117647058825
+        ],
+        [
+          0.4,
+          0.5058823529411764
+        ],
+        [
+          0.6941176470588235,
+          0.7647058823529411
+        ]
+      ]
+    },
+    "horseshoe-crab": {
+      "rect": [
+        6,
+        22,
+        85,
+        52
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 147,
+      "footprint": [
+        [
+          0,
+          0.03529411764705882
+        ],
+        [
+          0.5411764705882353,
+          0.611764705882353
+        ]
+      ]
+    },
+    "kelp-seaweed": {
+      "rect": [
+        29,
+        6,
+        38,
+        85
+      ],
+      "size": 61,
+      "seat": "reef",
+      "luma": 87,
+      "footprint": [
+        [
+          0.18421052631578946,
+          0.8157894736842105
+        ]
+      ]
+    },
+    "limestone-boulder": {
+      "rect": [
+        6,
+        11,
+        85,
+        74
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 173,
+      "footprint": [
+        [
+          0.058823529411764705,
+          0.8705882352941177
+        ]
+      ]
+    },
+    "mantis-shrimp": {
+      "rect": [
+        6,
+        6,
+        85,
+        84
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 119,
+      "footprint": [
+        [
+          0.5764705882352941,
+          0.611764705882353
+        ],
+        [
+          0.6588235294117647,
+          0.6941176470588235
+        ],
+        [
+          0.7176470588235294,
+          0.7529411764705882
+        ]
+      ]
+    },
+    "mossy-boulder": {
+      "rect": [
+        6,
+        10,
+        85,
+        76
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 118,
+      "footprint": [
+        [
+          0.11764705882352941,
+          0.8588235294117647
+        ]
+      ]
+    },
+    "natural-stone-arch": {
+      "rect": [
+        6,
+        6,
+        85,
+        85
+      ],
+      "size": 66,
+      "seat": "reef",
+      "luma": 114,
+      "footprint": [
+        [
+          0.023529411764705882,
+          0.9882352941176471
+        ]
+      ]
+    },
+    "oyster-shell": {
+      "rect": [
+        22,
+        6,
+        52,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 137,
+      "footprint": [
+        [
+          0.21153846153846154,
+          0.8461538461538461
+        ]
+      ]
+    },
+    "oyster-with-pearl": {
+      "rect": [
+        6,
+        6,
+        84,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 119,
+      "footprint": [
+        [
+          0.09523809523809523,
+          0.7857142857142857
+        ]
+      ]
+    },
+    "pebble-cluster": {
+      "rect": [
+        6,
+        24,
+        85,
+        48
+      ],
+      "size": 39,
+      "seat": "reef",
+      "luma": 96,
+      "footprint": [
+        [
+          0.058823529411764705,
+          0.23529411764705882
+        ],
+        [
+          0.36470588235294116,
+          0.8117647058823529
+        ]
+      ]
+    },
+    "purple-sea-urchin": {
+      "rect": [
+        6,
+        7,
+        84,
+        82
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 70,
+      "footprint": [
+        [
+          0.2261904761904762,
+          0.8214285714285714
+        ]
+      ]
+    },
+    "queen-conch-shell": {
+      "rect": [
+        16,
+        6,
+        64,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 148,
+      "footprint": [
+        [
+          0.1875,
+          0.546875
+        ]
+      ]
+    },
+    "rocky-cave-entrance": {
+      "rect": [
+        6,
+        16,
+        85,
+        64
+      ],
+      "size": 66,
+      "seat": "reef",
+      "luma": 90,
+      "footprint": [
+        [
+          0.07058823529411765,
+          0.25882352941176473
+        ],
+        [
+          0.43529411764705883,
+          0.8117647058823529
+        ]
+      ]
+    },
+    "sand-dollar": {
+      "rect": [
+        9,
+        6,
+        78,
+        84
+      ],
+      "size": 22,
+      "seat": "sand",
+      "luma": 207,
+      "footprint": [
+        [
+          0.21794871794871795,
+          0.8846153846153846
+        ]
+      ]
+    },
+    "sea-cucumber": {
+      "rect": [
+        6,
+        14,
+        85,
+        68
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 68,
+      "footprint": [
+        [
+          0.047058823529411764,
+          0.08235294117647059
+        ],
+        [
+          0.10588235294117647,
+          0.6235294117647059
+        ]
+      ]
+    },
+    "shark-jaw-specimen": {
+      "rect": [
+        17,
+        6,
+        62,
+        85
+      ],
+      "size": 34,
+      "seat": "sand",
+      "luma": 78,
+      "footprint": [
+        [
+          0.016129032258064516,
+          0.8870967741935484
+        ]
+      ]
+    },
+    "ship-anchor": {
+      "rect": [
+        9,
+        6,
+        78,
+        85
+      ],
+      "size": 43,
+      "seat": "sand",
+      "luma": 35,
+      "footprint": [
+        [
+          0.1794871794871795,
+          0.9102564102564102
+        ]
+      ]
+    },
+    "smooth-river-stone": {
+      "rect": [
+        6,
+        26,
+        85,
+        44
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 74,
+      "footprint": [
+        [
+          0.16470588235294117,
+          0.8235294117647058
+        ]
+      ]
+    },
+    "spider-conch-shell": {
+      "rect": [
+        6,
+        28,
+        85,
+        40
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 126,
+      "footprint": [
+        [
+          0.2235294117647059,
+          0.7058823529411765
+        ]
+      ]
+    },
+    "spiny-lobster": {
+      "rect": [
+        6,
+        11,
+        85,
+        74
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 99,
+      "footprint": [
+        [
+          0,
+          0.29411764705882354
+        ],
+        [
+          0.3764705882352941,
+          0.4117647058823529
+        ]
+      ]
+    },
+    "spiral-seashell": {
+      "rect": [
+        11,
+        6,
+        74,
+        85
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 144,
+      "footprint": [
+        [
+          0.0945945945945946,
+          0.3783783783783784
+        ]
+      ]
+    },
+    "spotted-sea-hare": {
+      "rect": [
+        11,
+        6,
+        74,
+        85
+      ],
+      "size": 30,
+      "seat": "sand",
+      "luma": 164,
+      "footprint": [
+        [
+          0.02702702702702703,
+          0.9864864864864865
+        ]
+      ]
+    },
+    "staghorn-coral-specimen": {
+      "rect": [
+        6,
+        13,
+        85,
+        70
+      ],
+      "size": 41,
+      "seat": "reef",
+      "luma": 57,
+      "footprint": [
+        [
+          0.03529411764705882,
+          0.8235294117647058
+        ]
+      ]
+    },
+    "stalagmite-rock": {
+      "rect": [
+        25,
+        6,
+        46,
+        85
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 140,
+      "footprint": [
+        [
+          0.021739130434782608,
+          1
+        ]
+      ]
+    },
+    "venus-comb-murex-shell": {
+      "rect": [
+        6,
+        27,
+        85,
+        42
+      ],
+      "size": 24,
+      "seat": "sand",
+      "luma": 109,
+      "footprint": [
+        [
+          0.7529411764705882,
+          0.8117647058823529
+        ]
+      ]
+    },
+    "weathered-boulder": {
+      "rect": [
+        6,
+        11,
+        85,
+        74
+      ],
+      "size": 44,
+      "seat": "reef",
+      "luma": 40,
+      "footprint": [
+        [
+          0.011764705882352941,
+          0.6941176470588235
+        ]
+      ]
+    },
+    "wooden-ship-steering-wheel": {
+      "rect": [
+        13,
+        6,
+        70,
+        85
+      ],
+      "size": 34,
+      "seat": "sand",
+      "luma": 45,
+      "footprint": [
+        [
+          0.34285714285714286,
+          0.8142857142857143
+        ]
+      ]
+    }
+  }
+}

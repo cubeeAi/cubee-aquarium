@@ -1,0 +1,52 @@
+{
+  "view": {
+    "width": 240,
+    "height": 240
+  },
+  "rear": "coral-cave-back-240.png",
+  "front": {
+    "file": "coral-cave-front.png",
+    "x": 103,
+    "y": 151,
+    "width": 124,
+    "height": 64
+  },
+  "entrance": [
+    163,
+    197
+  ],
+  "restCenter": [
+    204,
+    190
+  ],
+  "occupancy": 1,
+  "backToFront": [
+    "rear",
+    "fish-in-cave",
+    "front",
+    "fish-outside"
+  ],
+  "examplePropPositions": [
+    {
+      "id": "tube-sponge",
+      "x": 18,
+      "y": 176,
+      "size": 33,
+      "opacity": 0.74
+    },
+    {
+      "id": "brain-coral",
+      "x": 47,
+      "y": 195,
+      "size": 25,
+      "opacity": 0.83
+    },
+    {
+      "id": "scallop-shell",
+      "x": 73,
+      "y": 213,
+      "size": 16,
+      "opacity": 0.74
+    }
+  ]
+}

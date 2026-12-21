@@ -1,0 +1,8 @@
+*.glb binary
+*.zip binary
+*.webp binary
+*.png binary
+*.rgb565le binary
+*.rgb565le-a4 binary
+*.bin binary
+*.a4 binary
