@@ -1,0 +1,6 @@
+# 官网本地版新板专用。取消 ota_1，为 USB 事务保留新旧两套资源的空间。
+# 末尾不分配，禁止覆盖联网版身份和 OTA 记录。此布局不能直接 OTA 换版。
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x140000,
+spiffs,   data, spiffs,  0x150000,0x29E000,

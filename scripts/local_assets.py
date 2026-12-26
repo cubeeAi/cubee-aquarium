@@ -83,7 +83,7 @@ def integer(value, low, high, field):
     return value
 
 
-def generate(layout, out):
+def generate(layout, out, web=False):
     """只使用白名单素材键拼接路径，同种鱼或同一摆件只占一个资源包。"""
     config = json.loads(layout.read_text(encoding="utf-8"))
     if not isinstance(config, dict) or set(config) - {"scene", "objects", "fish", "growSeconds", "boostSeconds"}:
@@ -98,8 +98,7 @@ def generate(layout, out):
     boost = integer(config.get("boostSeconds", 60), 0, 2592000, "boostSeconds")
     factory = json.loads((IDF / "factory-attributes.json").read_text(encoding="utf-8"))["localResources"]
     installed = {row["assetKey"]: row["artifactId"] for group in factory.values() for row in group}
-    # 默认场景复用出厂目录中的同名包。大型自选造景留给鱼和摆件的空间较少，
-    # 此时连出厂鱼也按 RZP1 压缩，只改变本地构建副本。
+    # 只压缩构建副本，联网版出厂目录保持原样。
     factory_scene = config.get("scene") in [s["assetKey"] for s in factory["scenes"]]
     files = {}
     selected = {}
@@ -123,7 +122,7 @@ def generate(layout, out):
                 name = f"local{len(files)}.rzp"
             actual, info = metadata(source, key)
             raw = source.read_bytes()
-            if source.suffix == ".zip" and (key not in installed or not factory_scene):
+            if source.suffix == ".zip" and (web or key not in installed or not factory_scene):
                 name = Path(name).with_suffix(".rzp").name
                 raw = compact(raw)
             files[name] = raw
@@ -179,8 +178,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("layout", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--web", action="store_true", help="压缩出厂素材，为 USB 换装保留空间")
     args = parser.parse_args()
     try:
-        generate(args.layout, args.output)
+        generate(args.layout, args.output, args.web)
     except (OSError, ValueError, BadZipFile, KeyError, struct.error, IndexError) as exc:
         parser.error(str(exc))

@@ -8,6 +8,20 @@
 | 已有鱼场，使用当前分区，确认从 app0 启动 | [只更新应用](#已有设备更新) |
 | 旧分区表、首次引入回滚、旧像素版或运行槽不明 | 先核实[分区和迁移条件](#首次启用公共-ota) |
 
+## 官网本地版首刷包
+
+仅用于空白 ESP32-C3 Mini（4 MB Flash）或与联网版相同的 ESP32-S3 SuperMini（4 MB Flash、2 MB 四线 PSRAM）。屏幕沿用 LC3 接线，主控使用原生 USB Serial/JTAG。官网包使用单应用槽，SPIFFS 从 `0x150000` 开始，长度 `0x29e000`。它会覆盖联网版第二个 OTA 槽和旧素材区，不能给已有设备做 OTA 升级。联网版仍按原 S3 交付流程获取。
+
+完整检出仓库并激活 ESP-IDF 后执行以下命令。最后一个参数换成官网工程的实际输出目录。
+
+```sh
+python3 scripts/build.py --web --target esp32c3-mini
+python3 scripts/build.py --web --target esp32s3-lc3
+python3 scripts/export_web.py /path/to/cubee-website/public/aquarium-local
+```
+
+导出器仅接收两个独立的官网构建目录，输出 C3.zip、S3.zip、catalog.json、缩略图、压缩素材和署名文件。官网构建时需一起打包。用户操作见[本地版搭配](docs/local.md)。
+
 ## 仅下载固件
 
 两版默认搭配均可略过全量素材库。自选搭配还需执行 `git sparse-checkout add assets/reef-v2/packages`。若打算运行完整测试或修改素材，请使用普通克隆，或在下面的检出目录运行 `git sparse-checkout disable`。

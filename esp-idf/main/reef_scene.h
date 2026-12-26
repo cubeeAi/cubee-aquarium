@@ -25,6 +25,8 @@ struct SceneFish {
 
 // Frame 持有完整 RIP1 画面，验证成功后一次性交给 LCD 线程。
 struct Frame {
+  // 无造景只隐藏底图、前景和植被，水光、游动与摆件仍使用基准海域参数。
+  bool waterOnly = false;
   std::string backgroundKey;  // 当前背景对应的前景遮挡区域。
   Palette palette;
   Image background;

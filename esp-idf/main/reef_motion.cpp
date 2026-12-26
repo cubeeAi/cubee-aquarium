@@ -33,6 +33,10 @@ esp_err_t configure() {
     cfg.scl_io_num = GPIO_NUM_8;
     cfg.clk_source = I2C_CLK_SRC_DEFAULT;
     cfg.glitch_ignore_cnt = 7;
+#if REEF_LOCAL
+    // 空接时让总线保持空闲。实际接传感器仍应配外部上拉。
+    cfg.flags.enable_internal_pullup = true;
+#endif
     // 本任务终生独占同一对句柄。瞬时故障只复位总线和重配传感器，不叠加设备或采样任务。
     esp_err_t rc = bus ? i2c_master_bus_reset(bus) : i2c_new_master_bus(&cfg, &bus);
     if (rc != ESP_OK) return rc;
@@ -162,6 +166,16 @@ void sampleMotion(void *) {
     for (;;) {
         bool stalled = false;
         esp_err_t rc = configure();
+#if REEF_LOCAL
+        // DIY 板可不焊 IMU。只在首次采样前作有界探测，已工作的传感器仍按原策略恢复。
+        if (rc != ESP_OK && !state.samples && state.retries >= 2) {
+            ESP_LOGW(tag, "IMU unavailable, continuing without gestures: %s", esp_err_to_name(rc));
+            if (imu && i2c_master_bus_rm_device(imu) == ESP_OK) imu = nullptr;
+            if (bus && !imu && i2c_del_master_bus(bus) == ESP_OK) bus = nullptr;
+            vTaskDelete(nullptr);
+            return;
+        }
+#endif
         if (rc == ESP_OK) {
             // 刚开采时寄存器还可能全零，等首批数据稳定后再建立重力基线。
             vTaskDelay(pdMS_TO_TICKS(50));

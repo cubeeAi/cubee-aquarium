@@ -11,7 +11,7 @@ from archive_test import CRC
 from farm_runtime_test import ROOT, SDK
 
 sys.path.insert(0, str(ROOT / "scripts"))
-from local_assets import generate
+from local_assets import generate, compact
 
 TEST = r"""
 #include "reef_local.h"
@@ -36,6 +36,16 @@ extern "C" bool reefReadPages(void *file, size_t pos, void *out, size_t n) {
   return !fseek(f,pos,SEEK_SET) && fread(out,1,n,f)==n;
 }
 
+#if REEF_WEB
+// 与 fopen 共享临时的 SPIFFS 根目录，绝不碰主机真实路径。
+extern "C" void reefReclaimDeletedBlocks() {}
+extern "C" int __real_remove(const char *);
+extern "C" int __wrap_remove(const char *path) {
+  assert(!strncmp(path, "/reef/", 6));
+  return __real_remove((directory + "/packages/" + (path+6)).c_str());
+}
+#endif
+
 int main(int argc, char **argv) {
   assert(argc==3);
   directory = argv[1];
@@ -46,6 +56,47 @@ int main(int argc, char **argv) {
     return 0;
   }
   assert(tank.prepare(1000));
+#if REEF_WEB
+  // 实际压缩素材和 USB 命令走固件原实现，重启后从磁盘恢复。
+  auto request = [&](std::string line){ return tank.usb(line, 2000); };
+  const std::string layout = "water-only,reef-v2-giant-manta-ray,reef-v2-coral-hideout:112:181";
+  if (phase=="usb-resume") {
+    assert(tank.frame->waterOnly && tank.frame->objects.size()==1);
+    assert(tank.visual->batches.size()==1 && request("INFO").find(layout)!=std::string::npos);
+    assert(request("BEGIN").find(layout)!=std::string::npos);
+    assert(request("APPLY water-only,reef-v2-coral-hideout:112:181")=="OK");
+    assert(tank.visual->batches.empty() && tank.frame->objects.size()==1);
+    // 再开一次编辑，上一缸不再使用的外部素材应由固件回收。
+    assert(request("BEGIN").find("OK S3 ")==0);
+    assert(!std::ifstream(directory+"/packages/u0.rzp"));
+    return 0;
+  }
+  const auto initial=request("INFO");
+  assert(initial.find("OK S3 ")==0 && request("APPLY water-only")=="ERR BEGIN");
+  assert(request("BEGIN")==initial);
+  assert(request("PUT reef-v2-giant-manta-ray 12")=="OK");
+  assert(request("DATA 1 ab")=="ERR OFFSET" && request("END")=="ERR LENGTH");
+  assert(request("INFO")==initial && request("BEGIN")==initial);
+  assert(request("APPLY water-only,reef-v2-coral-hideout:239:239")=="ERR LAYOUT");
+  assert(request("INFO")==initial);
+  std::ifstream in(directory+"/manta.hex");
+  std::string hex;
+  assert(in >> hex);
+  for (bool corrupt : {true, false}) {
+    assert(request("BEGIN")==initial);
+    assert(request("PUT reef-v2-giant-manta-ray "+std::to_string(hex.size()/2))=="OK");
+    auto data=hex;
+    if (corrupt) data[data.size()/2] = data[data.size()/2]=='1'?'0':'1';
+    for (size_t i=0; i<data.size(); i+=2048) {
+      auto block=data.substr(i,2048);
+      assert(request("DATA "+std::to_string(i/2)+" "+block)=="OK "+std::to_string((i+block.size())/2));
+    }
+    assert(request("END")== (corrupt ? "ERR ASSET" : "OK"));
+  }
+  assert(request("APPLY "+layout)=="OK");
+  assert(tank.frame->waterOnly && request("INFO").find(layout)!=std::string::npos);
+  return 0;
+#endif
   const auto &fish = tank.visual->batches;
   const auto &first = fish.front().batch;
   assert(tank.frame->objects.size()==2);
@@ -86,7 +137,7 @@ int main(int argc, char **argv) {
 """
 
 
-def compile_tank(work):
+def compile_tank(work, web=False):
     """本地版单独链接，避免测试误用联网版的鱼场与配网实现。"""
     src = ROOT / "esp-idf/main"
     cjson = Path(os.environ["IDF_PATH"]) / "components/json/cJSON"
@@ -97,7 +148,8 @@ def compile_tank(work):
     (work / "esp_rom_crc.h").write_text(CRC)
     (work / "test.cpp").write_text(TEST, encoding="utf-8")
     sources = [src / ("reef_" + n + ".cpp") for n in ("local", "farm_state", "assets", "archive", "raq")]
-    subprocess.run(["c++", "-std=c++17", "-O1", "-I", work, "-I", src, "-I", cjson,
+    extra = ["-DREEF_WEB=1", src / "reef_usb.cpp", "-Wl,--wrap=remove"] if web else []
+    subprocess.run(["c++", *extra, "-std=c++17", "-O1", "-I", work, "-I", src, "-I", cjson,
                     *sources, "test.cpp", "-Wl,--wrap=fopen", "-o", "test"], cwd=work, check=True)
 
 
@@ -130,6 +182,17 @@ def run(work):
     compile_tank(work)
     for phase in ("resume", "mature", "adult"):
         boot(phase)
+    generate(default, work, web=True)
+    library = ROOT / "assets/reef-v2"
+    manta = next(i for i in json.loads((library / "catalog.json").read_text())["items"]
+                 if i["key"] == "reef-v2-giant-manta-ray")
+    (work / "manta.hex").write_text(compact((library / manta["packageFile"]).read_bytes()).hex())
+    compile_tank(work, web=True)
+    boot("usb")
+    boot("usb-resume")
+    print("PASS USB import, offset, CRC, reboot, no backdrop and objects without fish")
+    generate(default, work)
+    compile_tank(work)
     saved = work / "nvs-growth_v1"
     saved.write_bytes(b"broken")
     boot("bad-save")

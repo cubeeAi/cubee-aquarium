@@ -70,6 +70,8 @@ struct Layout {
   // 仅存入本地 NVS，与展示鱼删除和布局修订号同一事务提交。
   bool starterGranted = false;
   Ref background;
+  // 协议使用已有的 builtinKey，内部仍固定水光素材，参与正常缓存保护。
+  bool waterOnly = false;
   std::vector<Position> objects;
   std::vector<Stock> fish;
 };
@@ -182,6 +184,14 @@ bool parseLayout(const cJSON *doc, Layout &out, bool stored) {
   }
   const auto *composition = get(doc, "composition");
   if (!cJSON_IsObject(composition) || !parseRef(get(composition, "scene"), out.background)) return false;
+  if (out.background.artifact.empty() && out.background.key == "water-only") {
+    // 从出厂属性取真实包 ID，缺失时复用现有下载、校验与回收逻辑。
+    auto packet = mqtt_protocol::parse_object(std::string(reinterpret_cast<const char *>(initialJson),
+                                                         initialEnd - initialJson));
+    if (!packet || !parseRef(get(get(get(packet.get(), "sceneLayout"), "composition"), "scene"),
+                             out.background) || out.background.artifact.empty()) return false;
+    out.waterOnly = true;
+  }
   const auto *objects = get(composition, "objects");
   const auto *fish = get(composition, "fish");
   if (!cJSON_IsArray(objects) || cJSON_GetArraySize(objects) > kObjects ||
@@ -231,7 +241,8 @@ bool addLayout(cJSON *root, const Layout &layout) {
       (!layout.lastApplied.empty() &&
        !cJSON_AddStringToObject(doc, "lastAppliedReqId", layout.lastApplied.c_str()))) return false;
   auto *composition = cJSON_AddObjectToObject(doc, "composition");
-  if (!composition || !addRef(cJSON_AddObjectToObject(composition, "scene"), layout.background))
+  if (!composition || !addRef(cJSON_AddObjectToObject(composition, "scene"),
+                              layout.waterOnly ? Ref{"", "water-only"} : layout.background))
     return false;
   auto *objects = cJSON_AddArrayToObject(composition, "objects");
   auto *fish = cJSON_AddArrayToObject(composition, "fish");
@@ -304,7 +315,8 @@ int available(const std::vector<Item> &items, Kind kind, const Ref &ref) {
 const char *buildFrame(const Layout &layout, const std::vector<Item> &items, Frame &next) {
   if (!loadAsset(Kind::Scene, layout.background, next.palette, next.background))
     return "RESOURCE_INVALID";
-  next.backgroundKey = layout.background.key;
+  next.waterOnly = layout.waterOnly;
+  next.backgroundKey = layout.waterOnly ? "water-only" : layout.background.key;
   size_t bytes = next.background.pixels.size();
   for (const auto &prop : layout.objects) {
     const int instances = std::count_if(layout.objects.begin(), layout.objects.end(),

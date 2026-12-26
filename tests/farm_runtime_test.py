@@ -788,7 +788,25 @@ int main(int argc, char **argv) {
   assert(reef::frame());
   reef::rendered(reef::frame());
   const std::string phase(argv[1]);
-  if (phase == "seed") seed();
+  if (phase == "water" || phase == "water-resume") {
+    // 无造景复用原物模型的内置引用，断电后仍能回报同一个键。
+    Json report(cJSON_CreateObject(), cJSON_Delete);
+    reef::ReportCursor cursor;
+    assert(reef::addReport(report.get(), {}, cursor));
+    auto *layout = get(report.get(), "sceneLayout");
+    if (phase == "water") {
+      auto cmd = parse_object(R"({"expectedLayoutRevision":1,"expectedLayoutEpoch":")" +
+          str(layout,"layoutEpoch") + R"(","composition":{"objects":[{"instanceId":"coral","x":112,"y":181,)"
+          R"("resource":{"artifactId":"389868554788274177","assetKey":"reef-v2-coral-hideout"}}],)"
+          R"("fish":[],"scene":{"builtinKey":"water-only"}}})");
+      assert(reef::validCommand("water",cmd.get()));
+      assert(!reef::submit("water",cmd.get()) && reef::takeResult().code == "DONE");
+    } else {
+      assert(str(get(get(layout,"composition"),"scene"),"builtinKey")=="water-only");
+    }
+    assert(reef::frame()->waterOnly && reef::frame()->objects.size()==1);
+  }
+  else if (phase == "seed") seed();
   else if (phase == "resume") resume();
   else if (phase == "bounds") bounds();
   else if (phase == "recovery-snapshot") recoverySnapshot();
@@ -920,6 +938,7 @@ def main():
         build_runtime(work, args.idf_path, TEST)
         # 同一故障前后复用存档，不同用例之间使用独立的出厂文件。
         for name, phases in (
+            ("water", ("water", "water-resume")),
             ("runtime", ("seed", "resume")),
             ("fish-cache", ("fish-cache-eviction", "fish-cache-reboot")),
             ("decor-cache", ("decoration-cache-eviction", "decoration-cache-reboot")),

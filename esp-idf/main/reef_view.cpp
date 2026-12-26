@@ -1,5 +1,5 @@
 #include "reef_ocean.h"
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
 #include "reef_shake.h"
 #endif
 #include "reef_farm.h"
@@ -242,7 +242,7 @@ void showSetup(esp_lcd_panel_handle_t panel,const SetupScreen &screen,bool timer
     renderSetupBand(screen,y,pixels);
     // LC3 的棱镜反射会左右翻转。按行反转像素，保留上下行序，
     // 局部更新计时和全屏指引的方向一致，不改 LCD 全局状态和鱼缸画面。
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     for(int row=0;row<band;++row){
       auto *line=pixels+row*side;
       std::reverse(line,line+side);
@@ -267,10 +267,12 @@ void showSetup(esp_lcd_panel_handle_t panel,const SetupScreen &screen,bool timer
   const bool next=phase && (lit[1-page][j] & cols) && p.s.lightGain;
   for(int y=top;y<top+band;y++){
     auto *row=dst+(y-top)*w;
-    if(!s.read(m.data+2*(y*240+x0),row,w*2))return false;
+    // 黑底仍叠加水光、气泡和用户摆件，避免前景遮罩让鱼凭空消失。
+    if(world->waterOnly)std::fill_n(row,w,0);
+    else if(!s.read(m.data+2*(y*240+x0),row,w*2))return false;
     memcpy(original,row,w*2);
     const uint8_t *pv=m.plant;
-    if(pv[2]&&y>=pv[1]&&y<pv[1]+pv[3]){
+    if(!world->waterOnly&&pv[2]&&y>=pv[1]&&y<pv[1]+pv[3]){
       int l=std::max<int>(pv[0],x0),r=std::min<int>(pv[0]+pv[2],x1);
       if(l<r){const int n=pv[2]*pv[3],idx=(y-pv[1])*pv[2]+l-pv[0];
         if(!spriteLine(s,m.data+201600+p.s.plant*n*5/2,n,idx,r-l,rgb,aa))return false;
@@ -284,7 +286,7 @@ void showSetup(esp_lcd_panel_handle_t panel,const SetupScreen &screen,bool timer
       const auto &c=fishCache[f.pose.id];
       for(int x=l;x<r;x++,u+=f.ux,v+=f.vx){
         const auto before=row[x-x0];sprite(row[x-x0],c.tex.data(),c.crop,u,v);
-        if(f.pose.depth<675&&row[x-x0]!=before&&covered(front,x,y))
+        if(!world->waterOnly&&f.pose.depth<675&&row[x-x0]!=before&&covered(front,x,y))
           row[x-x0]=blend(before,row[x-x0],std::clamp((f.pose.depth-410)*64/265,0,64),64);
       }
     }
@@ -349,7 +351,7 @@ void logDisplay(const reef::farm::Visual *farm,uint64_t ms){
   for(const auto &p:world->objects)printf("REEF_VIEW_OBJECT id=%s key=%s x=%d y=%d\n",
     p.image.stream->id.c_str(),p.image.stream->info.key.c_str(),p.x,p.y);
 }
-#if CONFIG_IDF_TARGET_ESP32S3 || REEF_LOCAL
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3 || REEF_LOCAL
 // 只有撒粮成功才给本地幼鱼加速。Cubee 双击只播放动画，正式成长由平台接单。
 // 这两个入口共用剩余鱼食检查，避免连发命令覆盖正在下沉的一把鱼食。
 void feedFish(const reef::farm::Visual *farm, uint64_t nowMs) {
@@ -380,7 +382,7 @@ extern "C" void app_main(){
 #else
   reef::prepare();reef::farm::prepare();reef::recoverStarter();
 #endif
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
   initMotion();
 #endif
   static Picture previous{},pic{};bool shown=false;
@@ -394,7 +396,7 @@ extern "C" void app_main(){
 #endif
   for(;;){
     int64_t now=esp_timer_get_time();
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     // 两版都保留传感器诊断。配网手势和提示仅在联网版消费。
     const Motion motion=takeMotion();
     // 串口按组输出有效冲击的间隔，连续敲击达到五次后不重复刷日志。
@@ -413,7 +415,7 @@ extern "C" void app_main(){
     const auto &f=tank.frame;
     const auto &farm=tank.visual;
 #else
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     if(motion.setup&&!reefUpdating()){
       std::printf("REEF_SETUP_GESTURE taps=5 confirmed\n");
       opening=true;
@@ -432,7 +434,7 @@ extern "C" void app_main(){
     // 五连敲到 HTTP 就绪间保留提示，避免闪回鱼缸。网络启动异常不锁屏。
     if(setup.hint!=SetupHint::None||uint32_t(now/1000)-confirmedAt>2500)opening=false;
     if(opening)setup.hint=SetupHint::Opening;
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     // 从第三下才显示还需敲几下。普通双击不切屏，第五下直接交给配网服务。
     if(setup.hint==SetupHint::None){
       if(motion.streak==3)setup.hint=SetupHint::Two;
@@ -468,7 +470,7 @@ extern "C" void app_main(){
       if(lastFeed&&uint64_t(now/1000)>=farm->feeding.atMs&&uint64_t(now/1000)-farm->feeding.atMs<2000)ocean.feed();
     }
 #endif
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     ocean.setShaking(motion.shaking);
     // 只记录画面接收到的状态切换，和采样端的 shake 日志对应。
     static bool lastShake=false;
@@ -477,9 +479,9 @@ extern "C" void app_main(){
       printf("REEF_SHAKE active=%d fish=%d\n",int(lastShake),fishN);
     }
 #endif
-#if CONFIG_IDF_TARGET_ESP32S3 || REEF_LOCAL
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3 || REEF_LOCAL
     // 经典板通过串口喂食，LC3 还接受双击。同一帧只消费一次。
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     bool feedRequested = motion.feed;
 #else
     bool feedRequested = false;
@@ -488,7 +490,16 @@ extern "C" void app_main(){
     feedRequested = feedRequested || serialFeed;
     serialFeed = false;
 #endif
-    if (feedRequested) feedFish(farm.get(), now / 1000);
+    if (feedRequested) {
+#if REEF_WEB
+      const bool canFeed = farm && fishN && !ocean.foodVisible();
+#endif
+      feedFish(farm.get(), now / 1000);
+#if REEF_WEB
+      if (usbFeed) std::printf("AQ1 OK %s\n", canFeed ? "FED" : "SKIP");
+      usbFeed = false;
+#endif
+    }
 #endif
     ocean.advance(std::min(.5f,float(now-last)/1000000.f));last=now;
     pic.s=ocean.scene();int key=pic.s.water/waterSteps;
@@ -510,7 +521,7 @@ extern "C" void app_main(){
       for(const auto &q:s->particles)if(q.alpha)mark(grid,{q.x,q.y,q.x+1,q.y+1});
     }
     auto *v=f->background.stream->info.plant;
-    if(shown&&previous.s.plant!=pic.s.plant)mark(grid,{v[0],v[1],v[0]+v[2],v[1]+v[3]});
+    if(!f->waterOnly&&shown&&previous.s.plant!=pic.s.plant)mark(grid,{v[0],v[1],v[0]+v[2],v[1]+v[3]});
     bool pending=false;int buf=0;
     for(int j=0;j<15&&ok;j++){
       if (!grid[j]) continue;

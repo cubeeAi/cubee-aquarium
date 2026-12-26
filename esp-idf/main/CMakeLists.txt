@@ -3,7 +3,10 @@ set(reef_sources reef_view.cpp reef_ocean.cpp reef_raq.cpp reef_archive.cpp
                  reef_pages.c reef_assets.cpp reef_farm_state.cpp)
 set(reef_deps esp_lcd esp_driver_spi esp_driver_gpio esp_driver_uart esp_timer
               nvs_flash json spiffs)
-if(IDF_TARGET STREQUAL "esp32s3")
+if(IDF_TARGET STREQUAL "esp32c3" AND NOT "$ENV{REEF_MODE}" STREQUAL "local")
+    message(FATAL_ERROR "ESP32-C3 supports local mode only")
+endif()
+if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32c3")
     list(APPEND reef_sources reef_motion.cpp)
     list(APPEND reef_deps esp_driver_i2c esp_driver_usb_serial_jtag)
 endif()
@@ -31,15 +34,22 @@ if(REEF_MODE STREQUAL "local")
     # 只在构建目录打包，SPIFFS 和编译时的资源索引取自同一次生成。
     set(local_dir "${CMAKE_BINARY_DIR}/reef-local")
     idf_build_get_property(reef_python PYTHON)
+    if(REEF_WEB)
+        set(local_args --web)
+    endif()
     add_custom_target(reef_local_assets
         COMMAND "${reef_python}" "${PROJECT_DIR}/../scripts/local_assets.py"
-                "${REEF_LAYOUT}" "${local_dir}"
+                "${REEF_LAYOUT}" "${local_dir}" ${local_args}
         BYPRODUCTS "${local_dir}/local_layout.h"
         VERBATIM)
     add_dependencies(${COMPONENT_LIB} reef_local_assets)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${local_dir}")
     target_sources(${COMPONENT_LIB} PRIVATE reef_local.cpp)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE REEF_LOCAL=1)
+    if(REEF_WEB)
+        target_sources(${COMPONENT_LIB} PRIVATE reef_usb.cpp)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE REEF_WEB=1)
+    endif()
     spiffs_create_partition_image(spiffs "${local_dir}/packages" DEPENDS reef_local_assets)
 else()
     spiffs_create_partition_image(spiffs "${CMAKE_CURRENT_LIST_DIR}/../factory")

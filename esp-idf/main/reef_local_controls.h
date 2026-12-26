@@ -4,6 +4,9 @@ std::string serialCommand;
 #if REEF_LOCAL
 reef::local::Tank tank;
 bool serialFeed = false;
+#if REEF_WEB
+bool usbFeed = false;
+#endif
 #else
 nvs_handle_t reefStorage = 0;
 // 0 为正常冷启动，1 兼容旧固件的试启动标记。只有真正尝试启动时才提高退避档位。
@@ -64,7 +67,12 @@ void setupLocalControls() {
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
   // USB 非阻塞接收依赖驱动的 RX 环形缓冲，发送和接收共享同一驱动。
   usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+#if REEF_WEB
+  cfg.rx_buffer_size = 4096;
+  cfg.tx_buffer_size = 4096;
+#else
   cfg.tx_buffer_size = 2048;
+#endif
   uartReady = usb_serial_jtag_driver_install(&cfg) == ESP_OK;
   if (uartReady) usb_serial_jtag_vfs_use_driver();
 #else
@@ -93,7 +101,15 @@ void setupLocalControls() {
 /** 保留原来可用于实板定位的 UART 命令，每帧最多处理 120 个字符。 */
 void handleUart(uint64_t frameMs) {
   if (!uartReady) return;
+#if REEF_WEB
+  // 停等协议一次最多一行。整行溢出后丢弃至换行，不执行截断的搭配。
+  static uint8_t input[2560];
+  constexpr size_t limit = 2320;
+#else
   uint8_t input[120];
+  constexpr size_t limit = 150;
+#endif
+  static bool overflow = false;
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
   const int bytes = usb_serial_jtag_read_bytes(input, sizeof input, 0);
 #else
@@ -102,7 +118,16 @@ void handleUart(uint64_t frameMs) {
   for (int i = 0; i < bytes; ++i) {
     const char c = input[i];
     if (c != '\n') {
-      if (c != '\r' && serialCommand.size() < 150) serialCommand += c;
+      if (c != '\r') {
+        if (!c || serialCommand.size() >= limit) overflow = true;
+        else serialCommand += c;
+      }
+      continue;
+    }
+    if (overflow) {
+      serialCommand.clear();
+      overflow = false;
+      std::printf("REEF_SERIAL line_too_long\n");
       continue;
     }
     const auto start = serialCommand.find_first_not_of(" \t");
@@ -110,6 +135,19 @@ void handleUart(uint64_t frameMs) {
     const auto command = start == std::string::npos ? std::string{} : serialCommand.substr(start, end - start + 1);
     serialCommand.clear();
 #if REEF_LOCAL
+#if REEF_WEB
+    if (command.rfind("AQ1 ", 0) == 0) {
+      // 没装六轴也能用官网喂食，复用同一帧的鱼食和成长检查。
+      if (command == "AQ1 FEED") {
+        serialFeed = true;
+        usbFeed = true;
+        continue;
+      }
+      const auto reply = tank.usb(command.substr(4), frameMs);
+      std::printf("AQ1 %s\n", reply.c_str());
+      continue;
+    }
+#endif
     // 串口与双击只合并为本帧的一次喂食请求。先保存再重启，失败时继续运行。
     if (command == "FEED") serialFeed = true;
     else if (command == "STATE") tank.report(frameMs);
@@ -117,13 +155,13 @@ void handleUart(uint64_t frameMs) {
       if (tank.checkpoint(frameMs)) esp_restart();
       else std::printf("REEF_LOCAL reboot_cancelled=save_failed\n");
     }
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     else if (command == "IMU_STATE") reportMotion();
 #endif
     else std::printf("REEF_LOCAL unknown_command\n");
 #else
     if (command == "WIFI_ON") networkWanted = true;
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
     else if (command == "IMU_STATE") reportMotion();
 #endif
     else if (command == "NET_STATE" || command == "STATE")

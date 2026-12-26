@@ -12,8 +12,13 @@
 #include <algorithm>
 
 namespace {
-// LC3 转接板使用 J3 的 3～7 脚，背光常接 3.3 V。两个板型共用屏幕初始化序列。
-#if CONFIG_IDF_TARGET_ESP32S3
+// C3 只用 SPI2，屏线与 S3 相同。GPIO9 兼作 BOOT，复位时屏幕 DIN 不能拉低。
+#if CONFIG_IDF_TARGET_ESP32C3
+constexpr auto kPanelHost = SPI2_HOST;
+#else
+constexpr auto kPanelHost = SPI3_HOST;
+#endif
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
 constexpr int kPanelClock = 7, kPanelMosi = 9, kPanelReset = 4, kPanelDc = 5, kPanelCs = 6;
 constexpr bool kPanelReverseAxes = false;
 #elif CONFIG_IDF_TARGET_ESP32
@@ -35,11 +40,11 @@ esp_lcd_panel_handle_t startPanel() {
     done=xSemaphoreCreateBinary(); ESP_ERROR_CHECK(done ? ESP_OK : ESP_ERR_NO_MEM);
     spi_bus_config_t bus{}; bus.sclk_io_num=kPanelClock; bus.mosi_io_num=kPanelMosi; bus.miso_io_num=-1;
     bus.quadwp_io_num=-1; bus.quadhd_io_num=-1; bus.max_transfer_sz=sizeof(strips[0]);
-    ESP_ERROR_CHECK(spi_bus_initialize(SPI3_HOST,&bus,SPI_DMA_CH_AUTO));
+    ESP_ERROR_CHECK(spi_bus_initialize(kPanelHost,&bus,SPI_DMA_CH_AUTO));
     esp_lcd_panel_io_spi_config_t ioCfg{}; ioCfg.cs_gpio_num=kPanelCs; ioCfg.dc_gpio_num=kPanelDc;
     ioCfg.pclk_hz=26666666; ioCfg.trans_queue_depth=1; ioCfg.lcd_cmd_bits=8; ioCfg.lcd_param_bits=8;
     esp_lcd_panel_io_handle_t io{};
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(SPI3_HOST,&ioCfg,&io));
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(kPanelHost,&ioCfg,&io));
     const esp_lcd_panel_io_callbacks_t cb={transferDone};
     ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(io,&cb,nullptr));
     esp_lcd_panel_dev_config_t cfg{}; cfg.reset_gpio_num=kPanelReset; cfg.rgb_ele_order=LCD_RGB_ELEMENT_ORDER_RGB;
