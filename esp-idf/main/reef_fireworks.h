@@ -20,7 +20,4 @@ class Fireworks {
   uint64_t start = 0;
   void emit(int x, int y, uint16_t color, int brightness);
 };
-
-// 以现有水光的 120×120 A4 布局生成一个 16 行条带，沿用相同的关键帧插值。
-void fireworkLight(int key, int band, uint8_t (&rows)[8][60]);
 }

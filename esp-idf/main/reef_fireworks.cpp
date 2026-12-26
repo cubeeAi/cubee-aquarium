@@ -146,22 +146,4 @@ void Fireworks::draw(int y, int left, int right, uint16_t *row) const {
     }
   }
 }
-
-// 烟花包没有图片。用十二相位波形生成两束水纹，亮度、水色、时间插值仍由原水光链路控制。
-void fireworkLight(int key, int band, uint8_t (&rows)[8][60]) {
-  static constexpr int wave[]={0,4,7,8,7,4,0,-4,-7,-8,-7,-4};
-  std::memset(rows,0,sizeof rows);
-  for (int y=0;y<8;++y) {
-    const int h=band*8+y;
-    for (int n=0;n<2;++n) {
-      const int phase=(key+5*n+h/10)%12;
-      const int offset=wave[phase]+(wave[(phase+1)%12]-wave[phase])*(h%10)/10;
-      const int cx=22+73*n+offset+(n?-1:1)*h/9;
-      for (int x=cx-5;x<=cx+5;++x) {
-        const int v=std::max(0,10-std::abs(x-cx)*2-h/10);
-        rows[y][x/2] |= uint8_t(v<<(x%2?0:4));
-      }
-    }
-  }
-}
 }

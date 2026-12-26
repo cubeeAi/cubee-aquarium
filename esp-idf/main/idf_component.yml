@@ -7,4 +7,4 @@ dependencies:
   cubee_ota:
     git: https://github.com/cubeeAi/cubee-device-esp-idf.git
     path: components/cubee_ota
-    version: "1591393ab9cbef2d68bca7a2bafba4dc7599f79b"  # v0.4.0
+    version: "51bff0e2b03397cf0a0ce9ff63c695ff872641ca"

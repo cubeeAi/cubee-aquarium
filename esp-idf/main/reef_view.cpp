@@ -213,10 +213,6 @@ constexpr int lightRow = side / 4, lightRows = band / 2;
 uint8_t lights[2][lightRows][lightRow];
 bool readLightBand(int key, int j, int page) {
   const auto &s = *world->background.stream;
-  if (!s.info.shows.empty()) {
-    reef::fireworkLight(key,j,lights[page]);
-    return true;
-  }
   return s.read(s.info.data + 115200 + key * 7200 + j * sizeof(lights[page]),
                 lights[page], sizeof(lights[page]));
 }
@@ -278,7 +274,7 @@ void showSetup(esp_lcd_panel_handle_t panel,const SetupScreen &screen,bool timer
     // 黑底仍叠加水光、气泡和用户摆件，避免前景遮罩让鱼凭空消失。
     if(world->waterOnly)std::fill_n(row,w,0);
     else if(!m.shows.empty()){
-      // 只替换底图，保留前景鱼、摆件洞口、食物、气泡和水光合成。
+      // 烟花在黑底上绘制，鱼、摆件、食物和气泡仍由原合成流程叠加。
       std::fill_n(row,w,0);
       fireworks.draw(y,x0,x1,row);
     }
@@ -515,8 +511,12 @@ extern "C" void app_main(){
     }
 #endif
     ocean.advance(std::min(.5f,float(now-last)/1000000.f));last=now;
-    pic.s=ocean.scene();int key=pic.s.water/waterSteps;
-    bool ok=lightFrame(key)&&lightFrame((key+1)%12);
+    pic.s=ocean.scene();
+    // 参数包没有水光帧。只冻结当前绘制快照的水光，避免换页触发整屏刷新。
+    const bool showFireworks=!f->background.stream->info.shows.empty();
+    if(showFireworks){pic.s.water=0;pic.s.lightGain=0;}
+    int key=pic.s.water/waterSteps;
+    bool ok=showFireworks||(lightFrame(key)&&lightFrame((key+1)%12));
     uint16_t grid[15]{};
     if(!shown)std::fill_n(grid,15,0x7fff);
     else if(previous.s.water!=pic.s.water||previous.s.lightGain!=pic.s.lightGain){
@@ -524,7 +524,7 @@ extern "C" void app_main(){
       if(previous.s.water/waterSteps!=key)std::fill_n(grid,15,0x7fff);
       else for(int j=0;j<15;j++)grid[j]=lit[0][j]|lit[1][j];
     }
-    if(!f->background.stream->info.shows.empty())
+    if(showFireworks)
       fireworks.prepare(f->background.stream->info,now/1000,grid);
     for(int i=0;i<fishN&&ok;i++){
       auto b=pic.s.fish[i];ok=prepareFish(b);pic.fish[i]=transform(b,fishCache[b.id].crop);
