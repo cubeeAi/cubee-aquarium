@@ -1,0 +1,3 @@
+# 联网时 MQTT 与 HTTPS 可能同时收包，单个 TLS 记录需要超过 16 KiB 连续空间。
+# S3 使用板载 PSRAM 承载 TLS 堆，片内 RAM 留给无线驱动、任务栈和显示 DMA。
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

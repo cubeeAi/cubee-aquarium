@@ -23,3 +23,9 @@ openssl pkey -pubin -in esp-idf/main/ota_public.pem -outform DER | openssl dgst 
 ```
 
 [分区表](../esp-idf/partitions.csv) 中的 `ota_state` 和 `otadata` 各有用途。单独写入应用无法创建新分区或替换引导。OTA 更新只携带应用，既有设备的素材和鱼场数据需要单独管理。
+
+## S3 联网版的 TLS 内存
+
+从 0.1.7 起，S3 联网版使用板载 PSRAM 分配 mbedTLS 动态缓冲。MQTT 与 HTTPS 同时接收时，单条 TLS 记录可能需要 16,749 字节的连续内存，内部堆不足会导致下载中断。升级槽大小和证书验证方式不变。
+
+从旧构建升级时请使用新的构建目录，确认 sdkconfig 同时启用 `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`、`CONFIG_SPIRAM_BOOT_INIT=y` 和 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`。若旧固件因内部堆不足无法完成 OTA，可按[已有设备更新](../FLASHING.md#已有设备更新)通过 USB 更新应用，保留出厂身份、鱼场存档和资源分区。
