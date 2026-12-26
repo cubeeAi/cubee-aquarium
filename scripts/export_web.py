@@ -66,6 +66,9 @@ def export(out):
         raw = compact(path.read_bytes())
         row = {field: item[field] for field in ("name", "key", "kind", "origin", "license", "source")}
         row["bytes"] = len(raw)
+        # 老包继续使用原握手，只有参数造景要求新版设备明确回应版本。
+        if "minLoaderVersion" in item:
+            row["minLoaderVersion"] = item["minLoaderVersion"]
         if kind == 1:
             row["scales"] = list(info[18:37:7])
         elif kind == 2:

@@ -1,4 +1,4 @@
-# 造景 · 24
+# 造景 · 31
 
 [素材总览](README.md) · [许可与署名](LICENSE.md) · [机器可读清单](catalog.json)
 
@@ -28,3 +28,10 @@
 | <img src="covers/reef-v2-dusk-reef.png" width="96" alt="日落礁区"> | 日落礁区<br><code>reef-v2-dusk-reef</code> | [原图](scenes/source/dusk-reef.png) · [水光](scenes/motion/dusk-reef-light.png) | [ZIP](packages/reef-v2-dusk-reef.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
 | <img src="covers/reef-v2-moonlit-reef.png" width="96" alt="月下礁台"> | 月下礁台<br><code>reef-v2-moonlit-reef</code> | [原图](scenes/source/moonlit-reef.png) · [水光](scenes/motion/moonlit-reef-light.png) | [ZIP](packages/reef-v2-moonlit-reef.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
 | <img src="covers/reef-v2-mesophotic-reef.png" width="96" alt="暮光带深礁"> | 暮光带深礁<br><code>reef-v2-mesophotic-reef</code> | [原图](scenes/source/mesophotic-reef.png) · [水光](scenes/motion/mesophotic-reef-light.png) | [ZIP](packages/reef-v2-mesophotic-reef.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
+| <img src="covers/reef-v2-firework-aqua.png" width="96" alt="青蓝星雨"> | 青蓝星雨<br><code>reef-v2-firework-aqua</code> | [粒子编排](scenes/fireworks.json) · 加载器 ≥ 2 | [ZIP](packages/reef-v2-firework-aqua.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
+| <img src="covers/reef-v2-firework-willow.png" width="96" alt="金色垂柳"> | 金色垂柳<br><code>reef-v2-firework-willow</code> | [粒子编排](scenes/fireworks.json) · 加载器 ≥ 2 | [ZIP](packages/reef-v2-firework-willow.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
+| <img src="covers/reef-v2-firework-neon.png" width="96" alt="霓彩连发"> | 霓彩连发<br><code>reef-v2-firework-neon</code> | [粒子编排](scenes/fireworks.json) · 加载器 ≥ 2 | [ZIP](packages/reef-v2-firework-neon.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
+| <img src="covers/reef-v2-firework-sakura.png" width="96" alt="粉樱千轮"> | 粉樱千轮<br><code>reef-v2-firework-sakura</code> | [粒子编排](scenes/fireworks.json) · 加载器 ≥ 2 | [ZIP](packages/reef-v2-firework-sakura.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
+| <img src="covers/reef-v2-firework-silver.png" width="96" alt="银蓝花冠"> | 银蓝花冠<br><code>reef-v2-firework-silver</code> | [粒子编排](scenes/fireworks.json) · 加载器 ≥ 2 | [ZIP](packages/reef-v2-firework-silver.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
+| <img src="covers/reef-v2-firework-finale.png" width="96" alt="焰火终章"> | 焰火终章<br><code>reef-v2-firework-finale</code> | [粒子编排](scenes/fireworks.json) · 加载器 ≥ 2 | [ZIP](packages/reef-v2-firework-finale.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |
+| <img src="covers/reef-v2-firework-show.png" width="96" alt="绚烂烟花秀"> | 绚烂烟花秀<br><code>reef-v2-firework-show</code> | [粒子编排](scenes/fireworks.json) · 加载器 ≥ 2 | [ZIP](packages/reef-v2-firework-show.zip) | Cubee · [CC-BY-4.0](LICENSE.md) |

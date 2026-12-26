@@ -1,6 +1,6 @@
 # Cubee 写实鱼缸素材库
 
-[鱼类 200](fish.md) · [摆件 60](objects.md) · [造景 24](scenes.md) · [许可与署名](LICENSE.md) · [固件格式](../../docs/resources.md)
+[鱼类 200](fish.md) · [摆件 60](objects.md) · [造景 31](scenes.md) · [许可与署名](LICENSE.md) · [固件格式](../../docs/resources.md)
 
 | [深蓝礁区](packages/reef-v2-deep-reef.zip) | [巨藻林](packages/reef-v2-kelp-cathedral.zip) | [蓝洞入口](packages/reef-v2-blue-hole.zip) |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | [catalog.json](catalog.json) | 每项的类型、名称、键、来源、许可、预览、包名和源文件。路径相对本目录 |
-| [covers](covers) · [packages](packages) | 284 张封面和 284 份 `REEF_RGB565_V1` 安装包。固件另有 [9 项出厂子集](../../docs/resources.md#出厂素材) |
+| [covers](covers) · [packages](packages) | 291 张封面和 291 份 `REEF_RGB565_V1` 安装包。固件另有 [9 项出厂子集](../../docs/resources.md#出厂素材) |
 | [models](models) · [png](png) · [previews](previews) | 259 份 GLB 和原作者提供的部分角度图及预览 |
 | [fish](fish) | 每种鱼的 64 × 64 单帧和 12 帧横向图集。朝向、周期等见各条目的 `files.swim` |
 | [props](props) · [珊瑚洞](scenes/coral-cave-layout.json) | 摆件透明图和洞口前后层 |

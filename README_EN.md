@@ -16,7 +16,7 @@ The six-second loop shows frames from the firmware renderer running on a compute
 
 ## Artwork
 
-Browse [200 fish](assets/reef-v2/fish.md), [60 objects](assets/reef-v2/objects.md) and [24 scenes](assets/reef-v2/scenes.md). The [library](assets/reef-v2/README.md) includes editable sources, sprite sheets and individual firmware packages. See [asset licensing](assets/reef-v2/LICENSE.md). To build without downloading the whole library, use [sparse checkout](FLASHING.md#仅下载固件).
+Browse [200 fish](assets/reef-v2/fish.md), [60 objects](assets/reef-v2/objects.md) and [31 scenes](assets/reef-v2/scenes.md). The [library](assets/reef-v2/README.md) includes editable sources, sprite sheets and individual firmware packages. See [asset licensing](assets/reef-v2/LICENSE.md). To build without downloading the whole library, use [sparse checkout](FLASHING.md#仅下载固件).
 
 ## Build a tank
 

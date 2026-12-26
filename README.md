@@ -14,9 +14,9 @@
 
 **[LC3 打印与装配](docs/assembly.md)** · 主机用底壳、屏幕托架、上盖各一件，另配一个 15° 桌面托盘。[四份 STL](hardware/lc3) · [官网教程与视频](https://www.cubee.chat/site/docs/aquarium/hardware/)
 
-## 284 项写实素材
+## 291 项素材
 
-[200 种鱼](assets/reef-v2/fish.md) · [60 个摆件](assets/reef-v2/objects.md) · [24 个造景](assets/reef-v2/scenes.md) · [下载与署名](assets/reef-v2/README.md)
+[200 种鱼](assets/reef-v2/fish.md) · [60 个摆件](assets/reef-v2/objects.md) · [31 个造景](assets/reef-v2/scenes.md) · [下载与署名](assets/reef-v2/README.md)
 
 | 深蓝礁区 | 巨藻林 | 蓝洞入口 |
 | :---: | :---: | :---: |

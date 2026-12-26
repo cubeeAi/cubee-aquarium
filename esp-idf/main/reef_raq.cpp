@@ -54,6 +54,7 @@ static bool parse(FILE *file, Archive &archive, Raq &r, bool checkCrc) {
   }
   f.pos=begin;
   uint8_t h[8];if(!take(f,h,8)||memcmp(h,"RAQ1",4)||h[4]<1||h[4]>3||h[5]<9||h[5]>80||u16(h+6))return false;
+  r.shows.clear();r.fireworkGap=0;
   r.kind=h[4];r.key.resize(h[5]);if(!take(f,r.key.data(),r.key.size())||!validKey(r.key)||r.key.rfind("reef-v2-",0)!=0)return false;
   uint32_t pixels=0;
   if(r.kind==3){
@@ -72,7 +73,23 @@ static bool parse(FILE *file, Archive &archive, Raq &r, bool checkCrc) {
     for(auto &seat:r.seats){if(!take(f,h,7)||!h[2])return false;seat={h[0],h[1],h[2],int8_t(h[3]),uint16_t(u16(h+4)),h[6]};}
     if(!take(f,r.lanes,sizeof r.lanes)||!take(f,r.particles,4)||!take(f,h,2))return false;
     r.particlePeriod=u16(h);if((r.particles[0]&&!r.particlePeriod)||!polygon(f,r.edge)||!polygon(f,r.cave))return false;
-    r.width=r.height=240;pixels=115200+86400+12u*p[2]*p[3]*5/2;
+    r.width=r.height=240;
+    // 普通场景的像素区至少 201600 字节，参数段以独立魔数区分，公共保留位保持为零。
+    if(f.pos<begin+len && begin+len-f.pos<201600){
+      if(!take(f,h,4)||memcmp(h,"FWK1",4))return false;
+      // 复用座位、游道和环境参数，后缀只存燃放编排，不允许越界的植被帧或伪造底图。
+      if(p[2]||!take(f,h,4)||h[0]!=1||!h[1]||h[1]>6)return false;
+      r.fireworkGap=u16(h+2);
+      if(r.fireworkGap<800||r.fireworkGap>5000)return false;
+      r.shows.resize(h[1]);
+      for(auto &cue:r.shows){
+        uint8_t b[12];
+        if(!take(f,b,sizeof b)||b[0]<1||b[0]>6||b[1]<12||b[1]>100||
+           b[2]<24||b[2]>96||b[3]>6||b[4]>32||b[5]<10||b[5]>50||
+           u16(b+6)<600||u16(b+6)>3000||!u16(b+8)||!u16(b+10))return false;
+        cue={b[0],b[1],b[2],b[3],b[4],b[5],uint16_t(u16(b+6)),uint16_t(u16(b+8)),uint16_t(u16(b+10))};
+      }
+    }else pixels=115200+86400+12u*p[2]*p[3]*5/2;
   }
   const uint32_t at=f.pos;if(at>begin+len||pixels!=begin+len-at)return false;
   r.data=at;return true;

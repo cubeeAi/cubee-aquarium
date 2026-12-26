@@ -7211,6 +7211,104 @@
         "preview": "previews/rocky-cave-entrance.webp",
         "sprite": "props/rocky-cave-entrance-96.png"
       }
+    },
+    {
+      "key": "reef-v2-firework-aqua",
+      "kind": "SCENE",
+      "name": "青蓝星雨",
+      "packageFile": "packages/reef-v2-firework-aqua.zip",
+      "coverFile": "covers/reef-v2-firework-aqua.png",
+      "origin": "Cubee",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/cubeeAi/cubee-aquarium/tree/main/assets/reef-v2",
+      "minLoaderVersion": 2,
+      "files": {
+        "parameters": "scenes/fireworks.json"
+      }
+    },
+    {
+      "key": "reef-v2-firework-willow",
+      "kind": "SCENE",
+      "name": "金色垂柳",
+      "packageFile": "packages/reef-v2-firework-willow.zip",
+      "coverFile": "covers/reef-v2-firework-willow.png",
+      "origin": "Cubee",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/cubeeAi/cubee-aquarium/tree/main/assets/reef-v2",
+      "minLoaderVersion": 2,
+      "files": {
+        "parameters": "scenes/fireworks.json"
+      }
+    },
+    {
+      "key": "reef-v2-firework-neon",
+      "kind": "SCENE",
+      "name": "霓彩连发",
+      "packageFile": "packages/reef-v2-firework-neon.zip",
+      "coverFile": "covers/reef-v2-firework-neon.png",
+      "origin": "Cubee",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/cubeeAi/cubee-aquarium/tree/main/assets/reef-v2",
+      "minLoaderVersion": 2,
+      "files": {
+        "parameters": "scenes/fireworks.json"
+      }
+    },
+    {
+      "key": "reef-v2-firework-sakura",
+      "kind": "SCENE",
+      "name": "粉樱千轮",
+      "packageFile": "packages/reef-v2-firework-sakura.zip",
+      "coverFile": "covers/reef-v2-firework-sakura.png",
+      "origin": "Cubee",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/cubeeAi/cubee-aquarium/tree/main/assets/reef-v2",
+      "minLoaderVersion": 2,
+      "files": {
+        "parameters": "scenes/fireworks.json"
+      }
+    },
+    {
+      "key": "reef-v2-firework-silver",
+      "kind": "SCENE",
+      "name": "银蓝花冠",
+      "packageFile": "packages/reef-v2-firework-silver.zip",
+      "coverFile": "covers/reef-v2-firework-silver.png",
+      "origin": "Cubee",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/cubeeAi/cubee-aquarium/tree/main/assets/reef-v2",
+      "minLoaderVersion": 2,
+      "files": {
+        "parameters": "scenes/fireworks.json"
+      }
+    },
+    {
+      "key": "reef-v2-firework-finale",
+      "kind": "SCENE",
+      "name": "焰火终章",
+      "packageFile": "packages/reef-v2-firework-finale.zip",
+      "coverFile": "covers/reef-v2-firework-finale.png",
+      "origin": "Cubee",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/cubeeAi/cubee-aquarium/tree/main/assets/reef-v2",
+      "minLoaderVersion": 2,
+      "files": {
+        "parameters": "scenes/fireworks.json"
+      }
+    },
+    {
+      "key": "reef-v2-firework-show",
+      "kind": "SCENE",
+      "name": "绚烂烟花秀",
+      "packageFile": "packages/reef-v2-firework-show.zip",
+      "coverFile": "covers/reef-v2-firework-show.png",
+      "origin": "Cubee",
+      "license": "CC-BY-4.0",
+      "source": "https://github.com/cubeeAi/cubee-aquarium/tree/main/assets/reef-v2",
+      "minLoaderVersion": 2,
+      "files": {
+        "parameters": "scenes/fireworks.json"
+      }
     }
   ]
 }

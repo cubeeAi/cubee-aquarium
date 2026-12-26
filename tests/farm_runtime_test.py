@@ -788,7 +788,30 @@ int main(int argc, char **argv) {
   assert(reef::frame());
   reef::rendered(reef::frame());
   const std::string phase(argv[1]);
-  if (phase == "water" || phase == "water-resume") {
+  if (phase == "firework" || phase == "firework-resume") {
+    // 使用真实的参数包检验旧换景协议、单块下载、摆件保留、回报与重启恢复。
+    Json report(cJSON_CreateObject(), cJSON_Delete);
+    reef::ReportCursor cursor;
+    assert(reef::addReport(report.get(), {}, cursor));
+    auto *layout = get(report.get(), "sceneLayout");
+    if (phase == "firework") {
+      auto cmd = parse_object(R"({"expectedLayoutRevision":1,"expectedLayoutEpoch":")" +
+          str(layout,"layoutEpoch") + R"(","composition":{"objects":[{"instanceId":"coral","x":112,"y":181,)"
+          R"("resource":{"artifactId":"389868554788274177","assetKey":"reef-v2-coral-hideout"}}],)"
+          R"("fish":[],"scene":{"artifactId":"317","assetKey":"reef-v2-firework-show"}}})");
+      downloadBody=original("fireworks.bin");
+      assert(reef::validCommand("firework",cmd.get()));
+      assert(!reef::submit("firework",cmd.get()) && reef::takeResult().code=="DONE");
+      reef::rendered(reef::frame());
+    } else {
+      auto *scene=get(get(layout,"composition"),"scene");
+      assert(str(scene,"artifactId")=="317" && str(scene,"assetKey")=="reef-v2-firework-show");
+      assert(str(layout,"lastAppliedReqId")=="firework");
+    }
+    assert(!reef::frame()->waterOnly && reef::frame()->objects.size()==1);
+    assert(reef::frame()->background.stream->info.shows.size()==6);
+  }
+  else if (phase == "water" || phase == "water-resume") {
     // 无造景复用原物模型的内置引用，断电后仍能回报同一个键。
     Json report(cJSON_CreateObject(), cJSON_Delete);
     reef::ReportCursor cursor;
@@ -939,6 +962,7 @@ def main():
         # 同一故障前后复用存档，不同用例之间使用独立的出厂文件。
         for name, phases in (
             ("water", ("water", "water-resume")),
+            ("firework", ("firework", "firework-resume")),
             ("runtime", ("seed", "resume")),
             ("fish-cache", ("fish-cache-eviction", "fish-cache-reboot")),
             ("decor-cache", ("decoration-cache-eviction", "decoration-cache-reboot")),
@@ -952,6 +976,8 @@ def main():
         ):
             scenario = work / name
             shutil.copytree(factory, scenario)
+            if name == "firework":
+                shutil.copyfile(ROOT / "assets/reef-v2/packages/reef-v2-firework-show.zip", scenario / "fireworks.bin")
             if name.endswith("-cache"):
                 inventory = json.loads((factory.parent / "factory-attributes.json").read_text())
                 for item in inventory["localResources"]["fish"]:

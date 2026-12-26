@@ -9,7 +9,7 @@
 
 namespace reef {
 inline constexpr char kProfile[] = "REEF_RGB565_V1";
-inline constexpr int kLoaderVersion = 1;
+inline constexpr int kLoaderVersion = 2;
 inline constexpr int kObjects = 16;
 inline constexpr int kFish = 6;
 inline constexpr int kPackageBytes = 2 * 1024 * 1024;

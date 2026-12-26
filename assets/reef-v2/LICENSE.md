@@ -4,7 +4,7 @@
 
 ## Cubee 项目素材
 
-© 2026 Cubee。全部 [24 个造景](scenes.md) 和摆件 [可躲藏珊瑚洞](packages/reef-v2-coral-hideout.zip)（`reef-v2-coral-hideout`）采用 [知识共享署名 4.0 国际许可协议（CC BY 4.0）](https://creativecommons.org/licenses/by/4.0/deed.zh-hans)。允许分享、修改和商业使用。请署名 Cubee，附来源与[许可链接](https://creativecommons.org/licenses/by/4.0/)，有修改时注明改动。部分造景底图使用生成式工具制作。
+© 2026 Cubee。全部 [31 个造景](scenes.md) 和摆件 [可躲藏珊瑚洞](packages/reef-v2-coral-hideout.zip)（`reef-v2-coral-hideout`）采用 [知识共享署名 4.0 国际许可协议（CC BY 4.0）](https://creativecommons.org/licenses/by/4.0/deed.zh-hans)。允许分享、修改和商业使用。请署名 Cubee，附来源与[许可链接](https://creativecommons.org/licenses/by/4.0/)，有修改时注明改动。部分造景底图使用生成式工具制作。
 
 可复制的署名示例
 
@@ -24,4 +24,4 @@
 
 ## English
 
-Cubee licenses the 24 scenes and `reef-v2-coral-hideout` under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit Cubee, link to the source and license, and indicate changes. The 200 fish and 59 other objects retain their [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) designations. See the [itemized catalog](catalog.json) for individual sources.
+Cubee licenses the 31 scenes and `reef-v2-coral-hideout` under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit Cubee, link to the source and license, and indicate changes. The 200 fish and 59 other objects retain their [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) designations. See the [itemized catalog](catalog.json) for individual sources.

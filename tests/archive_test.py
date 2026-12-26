@@ -24,6 +24,7 @@ inline uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *data, size_t n) {
 """
 TEST = r"""
 #include "reef_assets.h"
+#include "reef_fireworks.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -79,6 +80,30 @@ int main(int argc, char **argv) {
     FILE *raw = fopen(argv[i], "rb");
     reef::Raq original, echo;
     assert(raw && reef::inspectRaq(raw, original, true));
+    if (original.key.find("reef-v2-firework-")==0) {
+      assert(!original.shows.empty() && original.fireworkGap>=800);
+      // 验证换帧时所有消失的火星均会刷新，条带裁剪与全宽绘制结果一致。
+      reef::Fireworks player;
+      uint16_t prev[240][240]{};
+      bool visible=false;
+      for (unsigned ms=0; ms<original.fireworkGap*original.shows.size()*3+1000; ms+=127) {
+        uint16_t grid[15]{};
+        player.prepare(original,ms,grid);
+        for(int y=0;y<240;++y){
+          uint16_t full[240]{}, strips[240]{};
+          player.draw(y,0,240,full);
+          for(int x=0;x<240;x+=16)
+            if(grid[y/16] & (1u<<(x/16))) player.draw(y,x,x+16,strips+x);
+          for(int x=0;x<240;++x){
+            if(full[x]!=prev[y][x]) assert(grid[y/16] & (1u<<(x/16)));
+            assert(strips[x]==full[x]);
+            visible|=full[x]!=0;
+          }
+          memcpy(prev[y],full,sizeof full);
+        }
+      }
+      assert(visible && original.gain && original.particles[0] && original.particlePeriod);
+    }
     // 出厂背景是 RZP1，先按固件逻辑地址取回原始 ZIP，再测试分片写入。
     reef::Archive input;
     Bytes src(original.zipSize);
@@ -154,7 +179,7 @@ if __name__ == "__main__":
         (work / "test.cpp").write_text(TEST)
         subprocess.run(["c++", "-std=c++17", "-O2", "-I", str(work), "-I", str(SRC),
                         "test.cpp", *[str(SRC / ("reef_" + name + ".cpp"))
-                                      for name in ("archive", "raq", "assets")], "-o", "check"],
+                                      for name in ("archive", "raq", "assets", "fireworks")], "-o", "check"],
                        cwd=work, check=True)
         factory = ROOT / "esp-idf/factory"
         if args.deep_reef:

@@ -59,6 +59,31 @@ int main(int argc, char **argv) {
 #if REEF_WEB
   // 实际压缩素材和 USB 命令走固件原实现，重启后从磁盘恢复。
   auto request = [&](std::string line){ return tank.usb(line, 2000); };
+  assert(request("LOADER")=="OK 2");
+  // 参数包与普通造景走同一套 USB 暂存、布局提交和 NVS 恢复。
+  if (phase=="firework" || phase=="firework-resume") {
+    const std::string key="reef-v2-firework-show";
+    const auto next=key+",reef-v2-clownfish,reef-v2-coral-hideout:112:181";
+    if (phase=="firework") {
+      std::ifstream input(directory+"/firework.hex");
+      std::string data;
+      assert(input >> data);
+      assert(request("BEGIN").find("OK S3 ")==0);
+      assert(request("PUT "+key+" "+std::to_string(data.size()/2))=="OK");
+      assert(request("DATA 0 "+data)=="OK "+std::to_string(data.size()/2));
+      assert(request("END")=="OK" && request("APPLY "+next)=="OK");
+    }
+    assert(request("INFO").find(next)!=std::string::npos);
+    assert(tank.frame->background.stream->info.shows.size()==6);
+    assert(tank.frame->objects.size()==1 && tank.visual->batches.size()==1);
+    // 切回出厂包后由固件回收 USB 临时槽，下一次离线构建只处理生成文件。
+    if (phase=="firework-resume") {
+      assert(request("BEGIN").find(next)!=std::string::npos);
+      assert(request("APPLY reef-v2-deep-reef,reef-v2-clownfish")=="OK");
+      assert(request("BEGIN").find("OK S3 ")==0);
+    }
+    return 0;
+  }
   const std::string layout = "water-only,reef-v2-giant-manta-ray,reef-v2-coral-hideout:112:181";
   if (phase=="usb-resume") {
     assert(tank.frame->waterOnly && tank.frame->objects.size()==1);
@@ -190,6 +215,10 @@ def run(work):
     compile_tank(work, web=True)
     boot("usb")
     boot("usb-resume")
+    pack = library / "packages/reef-v2-firework-show.zip"
+    (work / "firework.hex").write_text(compact(pack.read_bytes()).hex())
+    boot("firework")
+    boot("firework-resume")
     print("PASS USB import, offset, CRC, reboot, no backdrop and objects without fish")
     generate(default, work)
     compile_tank(work)

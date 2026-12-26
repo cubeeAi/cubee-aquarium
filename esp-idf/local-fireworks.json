@@ -1,0 +1,25 @@
+{
+  "scene": "reef-v2-firework-show",
+  "fish": [
+    "reef-v2-clownfish",
+    "reef-v2-blue-tang-fish",
+    "reef-v2-yellow-seahorse",
+    "reef-v2-yellow-tang",
+    "reef-v2-nachat-royalgramma",
+    "reef-v2-spotted-eagle-ray"
+  ],
+  "objects": [
+    {
+      "key": "reef-v2-coral-hideout",
+      "x": 112,
+      "y": 181
+    },
+    {
+      "key": "reef-v2-scallop-shell",
+      "x": 92,
+      "y": 206
+    }
+  ],
+  "growSeconds": 3600,
+  "boostSeconds": 60
+}

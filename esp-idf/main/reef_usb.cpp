@@ -124,6 +124,8 @@ void Tank::cancelUpload() {
 
 // 一个请求对应一行响应。只有本地官网构建响应 AQ1，联网版和旧版不会误接收。
 std::string Tank::usb(const std::string &cmd, uint64_t now) {
+  // 保留原 INFO 文本；新版网页只在提交参数造景前查询加载器版本。
+  if (cmd == "LOADER") return "OK " + std::to_string(kLoaderVersion);
   if (cmd == "INFO" || cmd == "BEGIN") {
     cancelUpload();
     if (!writable) return "ERR STORAGE";

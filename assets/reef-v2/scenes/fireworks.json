@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "scenes": [
+    {"id":"aqua","name":"青蓝星雨","gap":1020,"shape":1,"stars":72,"radius":80,"trail":4,"gravity":16,"drag":23,"life":1820,"outer":"#32FFDF","inner":"#449BFF","coverMs":1200},
+    {"id":"willow","name":"金色垂柳","gap":1680,"shape":2,"stars":88,"radius":90,"trail":6,"gravity":21,"drag":18,"life":2530,"outer":"#FFE39B","inner":"#FF941C","coverMs":1590},
+    {"id":"neon","name":"霓彩连发","gap":850,"shape":3,"stars":92,"radius":84,"trail":4,"gravity":12,"drag":24,"life":1900,"outer":"#EF399D","inner":"#468CFF","coverMs":2740},
+    {"id":"sakura","name":"粉樱千轮","gap":1520,"shape":4,"stars":100,"radius":87,"trail":3,"gravity":12,"drag":27,"life":2090,"outer":"#FF5489","inner":"#FFCE85","coverMs":1560},
+    {"id":"silver","name":"银蓝花冠","gap":1380,"shape":5,"stars":100,"radius":93,"trail":4,"gravity":8,"drag":21,"life":2020,"outer":"#D4F2FF","inner":"#4764FF","coverMs":1220},
+    {"id":"finale","name":"焰火终章","gap":800,"shape":6,"stars":96,"radius":85,"trail":4,"gravity":17,"drag":23,"life":1800,"outer":"#FA3440","inner":"#FFC343","coverMs":2660},
+    {"id":"show","name":"绚烂烟花秀","gap":890,"playlist":["aqua","willow","neon","sakura","silver","finale"],"coverMs":6360}
+  ]
+}

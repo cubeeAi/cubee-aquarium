@@ -1,5 +1,5 @@
 # 组件依赖扫描在单独的 CMake 脚本中执行，和正式注册使用同一个模式。
-set(reef_sources reef_view.cpp reef_ocean.cpp reef_raq.cpp reef_archive.cpp
+set(reef_sources reef_view.cpp reef_ocean.cpp reef_fireworks.cpp reef_raq.cpp reef_archive.cpp
                  reef_pages.c reef_assets.cpp reef_farm_state.cpp)
 set(reef_deps esp_lcd esp_driver_spi esp_driver_gpio esp_driver_uart esp_timer
               nvs_flash json spiffs)
@@ -28,7 +28,7 @@ idf_component_register(SRCS ${reef_sources}
 idf_component_get_property(spiffs_dir spiffs COMPONENT_DIR)
 target_include_directories(${COMPONENT_LIB} PRIVATE "${spiffs_dir}" "${spiffs_dir}/spiffs/src")
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_mount")
-set_source_files_properties(reef_view.cpp reef_ocean.cpp PROPERTIES COMPILE_OPTIONS "-O3")
+set_source_files_properties(reef_view.cpp reef_ocean.cpp reef_fireworks.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 
 if(REEF_MODE STREQUAL "local")
     # 只在构建目录打包，SPIFFS 和编译时的资源索引取自同一次生成。

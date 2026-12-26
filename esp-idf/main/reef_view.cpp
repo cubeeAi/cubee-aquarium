@@ -1,4 +1,5 @@
 #include "reef_ocean.h"
+#include "reef_fireworks.h"
 #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3
 #include "reef_shake.h"
 #endif
@@ -98,6 +99,8 @@ void sprite(uint16_t &dst,const uint8_t*buf,const Crop&crop,int u,int v){
 using Asset=std::shared_ptr<const reef::RaqStream>;
 using FishList=std::array<Asset,fishCount>;
 Ocean ocean;
+// 仅显示任务访问，旧造景不执行粒子更新。
+reef::Fireworks fireworks;
 struct PoseCache {int slot=-1,shade=-1;Crop crop{};std::vector<uint8_t> tex;};
 PoseCache fishCache[fishCount];
 uint8_t alpha[2048];int lightKey[2]={-1,-1};
@@ -160,6 +163,7 @@ bool selectWorld(const std::shared_ptr<const reef::Frame>&f,const std::shared_pt
   }
   bool change=f!=world || list!=live;
   if(change){
+    if(!world || world->background.stream!=f->background.stream)fireworks.reset(ms);
     world=f;live=list;fishN=n;
     uint8_t styles[fishCount]{};uint16_t periods[fishCount]{};
     for(int i=0;i<n;i++){styles[i]=live[i]->info.motion;periods[i]=live[i]->info.period;}
@@ -209,6 +213,10 @@ constexpr int lightRow = side / 4, lightRows = band / 2;
 uint8_t lights[2][lightRows][lightRow];
 bool readLightBand(int key, int j, int page) {
   const auto &s = *world->background.stream;
+  if (!s.info.shows.empty()) {
+    reef::fireworkLight(key,j,lights[page]);
+    return true;
+  }
   return s.read(s.info.data + 115200 + key * 7200 + j * sizeof(lights[page]),
                 lights[page], sizeof(lights[page]));
 }
@@ -269,6 +277,11 @@ void showSetup(esp_lcd_panel_handle_t panel,const SetupScreen &screen,bool timer
     auto *row=dst+(y-top)*w;
     // 黑底仍叠加水光、气泡和用户摆件，避免前景遮罩让鱼凭空消失。
     if(world->waterOnly)std::fill_n(row,w,0);
+    else if(!m.shows.empty()){
+      // 只替换底图，保留前景鱼、摆件洞口、食物、气泡和水光合成。
+      std::fill_n(row,w,0);
+      fireworks.draw(y,x0,x1,row);
+    }
     else if(!s.read(m.data+2*(y*240+x0),row,w*2))return false;
     memcpy(original,row,w*2);
     const uint8_t *pv=m.plant;
@@ -511,6 +524,8 @@ extern "C" void app_main(){
       if(previous.s.water/waterSteps!=key)std::fill_n(grid,15,0x7fff);
       else for(int j=0;j<15;j++)grid[j]=lit[0][j]|lit[1][j];
     }
+    if(!f->background.stream->info.shows.empty())
+      fireworks.prepare(f->background.stream->info,now/1000,grid);
     for(int i=0;i<fishN&&ok;i++){
       auto b=pic.s.fish[i];ok=prepareFish(b);pic.fish[i]=transform(b,fishCache[b.id].crop);
       mark(grid,pic.fish[i].box);if(shown)mark(grid,previous.fish[i].box);

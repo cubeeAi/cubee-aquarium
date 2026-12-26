@@ -57,3 +57,11 @@ python3 scripts/build.py --target esp32s3-lc3 --layout esp-idf/local-kelp.json
 - [构建选项](../scripts/build.py)与 [CMake 源文件清单](../esp-idf/main/CMakeLists.txt)决定编入哪个版本。默认本地版不解析 Cubee 托管组件。
 - [Tank](../esp-idf/main/reef_local.cpp)装载包、按鱼种恢复年龄并定期保存。[渲染任务](../esp-idf/main/reef_view.cpp)合并双击与串口喂食，使用[体长插值](../esp-idf/main/reef_farm_state.cpp)和[海洋模拟](../esp-idf/main/reef_ocean.cpp)驱动画面。
 - [主机回归](../tests/local_test.py)使用真实资源包，模拟 SPIFFS 和 NVS。激活 ESP-IDF 后运行 `python3 tests/local_test.py`。
+
+## 烟花造景
+
+使用包含 `assets/reef-v2/packages` 的完整检出，在项目根目录执行
+`python3 scripts/build.py --target esp32s3-lc3 --layout esp-idf/local-fireworks.json`。
+[示例搭配](../esp-idf/local-fireworks.json)沿用默认鱼群和摆件，造景可换成[图册](../assets/reef-v2/scenes.md)中的任一烟花。
+官网本地版在传输新造景前用 `AQ1 LOADER` 检查加载器，要求回复 `AQ1 OK 2` 或更高版本。
+只选旧素材时握手不变。官网固件和图册使用同一版 `scripts/export_web.py` 导出。

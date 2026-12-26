@@ -1,7 +1,7 @@
 {
   "resourceCapabilities": {
     "profileCode": "REEF_RGB565_V1",
-    "loaderVersion": 1
+    "loaderVersion": 2
   },
   "localResources": {
     "scenes": [
